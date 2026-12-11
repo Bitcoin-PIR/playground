@@ -1,5 +1,116 @@
 /* @ts-self-types="./pir_sdk_wasm.d.ts" */
 
+export class IntoUnderlyingByteSource {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        IntoUnderlyingByteSourceFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_intounderlyingbytesource_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    get autoAllocateChunkSize() {
+        const ret = wasm.intounderlyingbytesource_autoAllocateChunkSize(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    cancel() {
+        const ptr = this.__destroy_into_raw();
+        wasm.intounderlyingbytesource_cancel(ptr);
+    }
+    /**
+     * @param {ReadableByteStreamController} controller
+     * @returns {Promise<any>}
+     */
+    pull(controller) {
+        const ret = wasm.intounderlyingbytesource_pull(this.__wbg_ptr, controller);
+        return ret;
+    }
+    /**
+     * @param {ReadableByteStreamController} controller
+     */
+    start(controller) {
+        wasm.intounderlyingbytesource_start(this.__wbg_ptr, controller);
+    }
+    /**
+     * @returns {ReadableStreamType}
+     */
+    get type() {
+        const ret = wasm.intounderlyingbytesource_type(this.__wbg_ptr);
+        return __wbindgen_enum_ReadableStreamType[ret];
+    }
+}
+if (Symbol.dispose) IntoUnderlyingByteSource.prototype[Symbol.dispose] = IntoUnderlyingByteSource.prototype.free;
+
+export class IntoUnderlyingSink {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        IntoUnderlyingSinkFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_intounderlyingsink_free(ptr, 0);
+    }
+    /**
+     * @param {any} reason
+     * @returns {Promise<any>}
+     */
+    abort(reason) {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.intounderlyingsink_abort(ptr, reason);
+        return ret;
+    }
+    /**
+     * @returns {Promise<any>}
+     */
+    close() {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.intounderlyingsink_close(ptr);
+        return ret;
+    }
+    /**
+     * @param {any} chunk
+     * @returns {Promise<any>}
+     */
+    write(chunk) {
+        const ret = wasm.intounderlyingsink_write(this.__wbg_ptr, chunk);
+        return ret;
+    }
+}
+if (Symbol.dispose) IntoUnderlyingSink.prototype[Symbol.dispose] = IntoUnderlyingSink.prototype.free;
+
+export class IntoUnderlyingSource {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        IntoUnderlyingSourceFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_intounderlyingsource_free(ptr, 0);
+    }
+    cancel() {
+        const ptr = this.__destroy_into_raw();
+        wasm.intounderlyingsource_cancel(ptr);
+    }
+    /**
+     * @param {ReadableStreamDefaultController} controller
+     * @returns {Promise<any>}
+     */
+    pull(controller) {
+        const ret = wasm.intounderlyingsource_pull(this.__wbg_ptr, controller);
+        return ret;
+    }
+}
+if (Symbol.dispose) IntoUnderlyingSource.prototype[Symbol.dispose] = IntoUnderlyingSource.prototype.free;
+
 /**
  * PRP backend constant for `FastPRP`. Requires the `fastprp` cargo
  * feature on the enclosing build.
@@ -11,12 +122,30 @@ export function PRP_FASTPRP() {
 }
 
 /**
+ * Post-quantum AES-256 PRP backend constant for `FastPRP`.
+ * @returns {number}
+ */
+export function PRP_FASTPRP_256() {
+    const ret = wasm.PRP_FASTPRP_256();
+    return ret;
+}
+
+/**
  * PRP backend constant for the reference `HMR12` implementation.
  * Always available.
  * @returns {number}
  */
 export function PRP_HMR12() {
     const ret = wasm.PRP_HMR12();
+    return ret;
+}
+
+/**
+ * Post-quantum AES-256 PRP backend constant for `HMR12`.
+ * @returns {number}
+ */
+export function PRP_HMR12_256() {
+    const ret = wasm.PRP_HMR12_256();
     return ret;
 }
 
@@ -539,6 +668,17 @@ export class WasmAttestVerification {
         } finally {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * ML-KEM-768 encapsulation key of the server's hybrid channel: 1184
+     * bytes on the result of `attestV3`, `undefined` on a classical
+     * attestation. Pass it to `upgradeToSecureChannelV2` next to
+     * [`Self::server_static_pub`].
+     * @returns {Uint8Array | undefined}
+     */
+    get serverStaticKemEk() {
+        const ret = wasm.wasmattestverification_serverStaticKemEk(this.__wbg_ptr);
+        return ret;
     }
     /**
      * X25519 public key the server uses for the encrypted channel.
@@ -1159,6 +1299,26 @@ export class WasmDpfClient {
         return ret;
     }
     /**
+     * Hybrid counterpart of [`Self::attest`]: sends `REQ_ATTEST_V3`, whose
+     * REPORT_DATA also binds the server's ML-KEM-768 key. The nonce commits
+     * to both ephemeral keys (X25519 and ML-KEM-768) of the coming
+     * `upgradeToSecureChannelV2`; their secrets stay in WASM.
+     *
+     * The result is the handle `attest` returns, with `serverStaticKemEk`
+     * set, so the same report checks apply.
+     *
+     * Resolves to `undefined` when the server answers with an error frame:
+     * it has no hybrid channel. `attest` and `upgradeToSecureChannel` still
+     * work on the same connection. An attestation of either kind replaces
+     * the previous one for that server.
+     * @param {number} server_index
+     * @returns {Promise<WasmAttestVerification | undefined>}
+     */
+    attestV3(server_index) {
+        const ret = wasm.wasmdpfclient_attestV3(this.__wbg_ptr, server_index);
+        return ret;
+    }
+    /**
      * Uninstall the currently-registered metrics recorder. Subsequent
      * events are silenced on this client — any previously-shared
      * [`WasmAtomicMetrics`] handle held by JS continues to reflect
@@ -1178,6 +1338,21 @@ export class WasmDpfClient {
      */
     connect() {
         const ret = wasm.wasmdpfclient_connect(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Connect both DPF legs through Iroh's public relay preset. Tickets are
+     * used only for this session and are not retained by the transport.
+     * @param {string} ticket0
+     * @param {string} ticket1
+     * @returns {Promise<void>}
+     */
+    connectIroh(ticket0, ticket1) {
+        const ptr0 = passStringToWasm0(ticket0, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(ticket1, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmdpfclient_connectIroh(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         return ret;
     }
     /**
@@ -1322,10 +1497,11 @@ export class WasmDpfClient {
      * `WasmQueryResult.toJson()` for the shape).
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id) {
-        const ret = wasm.wasmdpfclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
+    queryBatch(script_hashes, db_id, schema_version) {
+        const ret = wasm.wasmdpfclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1340,10 +1516,11 @@ export class WasmDpfClient {
      * wire-level batch is unchanged.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchVerified(script_hashes, db_id) {
-        const ret = wasm.wasmdpfclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id);
+    queryBatchVerified(script_hashes, db_id, schema_version) {
+        const ret = wasm.wasmdpfclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1384,10 +1561,11 @@ export class WasmDpfClient {
      *   carries changes and needs the previous results to apply them to)
      * @param {Uint8Array} script_hashes
      * @param {number | null} [last_height]
+     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    sync(script_hashes, last_height) {
-        const ret = wasm.wasmdpfclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0);
+    sync(script_hashes, last_height, schema_version) {
+        const ret = wasm.wasmdpfclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1405,10 +1583,11 @@ export class WasmDpfClient {
      * @param {Uint8Array} script_hashes
      * @param {number | null | undefined} last_height
      * @param {Function} progress
+     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    syncWithProgress(script_hashes, last_height, progress) {
-        const ret = wasm.wasmdpfclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress);
+    syncWithProgress(script_hashes, last_height, progress, schema_version) {
+        const ret = wasm.wasmdpfclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1442,6 +1621,36 @@ export class WasmDpfClient {
         const ptr1 = passArray8ToWasm0(server_static_pub_1, wasm.__wbindgen_malloc);
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.wasmdpfclient_upgradeToSecureChannel(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret;
+    }
+    /**
+     * Wrap both server connections with the hybrid X25519 + ML-KEM-768
+     * encrypted channel (`REQ_HANDSHAKE_V2`): traffic recorded today stays
+     * sealed against an attacker who later breaks X25519.
+     *
+     * Each server's two keys are the `serverStaticPub` (32 bytes) and
+     * `serverStaticKemEk` (1184 bytes) of its verified `attestV3` result.
+     * **`attestV3(0)` and `attestV3(1)` must both have returned a result
+     * first**: the handshake uses the ephemeral keys their nonces committed
+     * to, once.
+     *
+     * On error the connections are dropped; call [`Self::connect`] again.
+     * @param {Uint8Array} server_static_pub_0
+     * @param {Uint8Array} server_static_kem_ek_0
+     * @param {Uint8Array} server_static_pub_1
+     * @param {Uint8Array} server_static_kem_ek_1
+     * @returns {Promise<void>}
+     */
+    upgradeToSecureChannelV2(server_static_pub_0, server_static_kem_ek_0, server_static_pub_1, server_static_kem_ek_1) {
+        const ptr0 = passArray8ToWasm0(server_static_pub_0, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(server_static_kem_ek_0, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray8ToWasm0(server_static_pub_1, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray8ToWasm0(server_static_kem_ek_1, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmdpfclient_upgradeToSecureChannelV2(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         return ret;
     }
     /**
@@ -1525,6 +1734,17 @@ export class WasmHarmonyClient {
         return ret;
     }
     /**
+     * Hybrid counterpart of [`Self::attest`] (`REQ_ATTEST_V3`) for the hint
+     * (`serverIndex=0`) or query (`serverIndex=1`) server; `undefined` when
+     * that server has no hybrid channel. See [`WasmDpfClient::attest_v3`].
+     * @param {number} server_index
+     * @returns {Promise<WasmAttestVerification | undefined>}
+     */
+    attestV3(server_index) {
+        const ret = wasm.wasmharmonyclient_attestV3(this.__wbg_ptr, server_index);
+        return ret;
+    }
+    /**
      * Return the effective 16-byte master key used by the loaded hint state.
      * V2 hint setup replaces the initial client key with a server-assigned
      * value, so browser persistence must read this value after hint download.
@@ -1532,6 +1752,14 @@ export class WasmHarmonyClient {
      */
     cacheMasterKey() {
         const ret = wasm.wasmharmonyclient_cacheMasterKey(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Return the effective 32-byte AES-256 master PRP key used when a 256-bit backend is active.
+     * @returns {Uint8Array}
+     */
+    cacheMasterKey256() {
+        const ret = wasm.wasmharmonyclient_cacheMasterKey256(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -1832,10 +2060,11 @@ export class WasmHarmonyClient {
      * [`WasmDpfClient::query_batch`].
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id) {
-        const ret = wasm.wasmharmonyclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
+    queryBatch(script_hashes, db_id, schema_version) {
+        const ret = wasm.wasmharmonyclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1847,10 +2076,11 @@ export class WasmHarmonyClient {
      * path that this wrapper delegates to.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchVerified(script_hashes, db_id) {
-        const ret = wasm.wasmharmonyclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id);
+    queryBatchVerified(script_hashes, db_id, schema_version) {
+        const ret = wasm.wasmharmonyclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1900,6 +2130,18 @@ export class WasmHarmonyClient {
         }
     }
     /**
+     * Override the 32-byte AES-256 master PRP key for `PRP_HMR12_256` / `PRP_FASTPRP_256`.
+     * @param {Uint8Array} key
+     */
+    setMasterKey256(key) {
+        const ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmharmonyclient_setMasterKey256(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Install a [`WasmAtomicMetrics`] recorder.
      *
      * See [`WasmDpfClient::set_metrics_recorder`] for the full
@@ -1937,10 +2179,11 @@ export class WasmHarmonyClient {
      * identical.
      * @param {Uint8Array} script_hashes
      * @param {number | null} [last_height]
+     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    sync(script_hashes, last_height) {
-        const ret = wasm.wasmharmonyclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0);
+    sync(script_hashes, last_height, schema_version) {
+        const ret = wasm.wasmharmonyclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1951,10 +2194,11 @@ export class WasmHarmonyClient {
      * @param {Uint8Array} script_hashes
      * @param {number | null | undefined} last_height
      * @param {Function} progress
+     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    syncWithProgress(script_hashes, last_height, progress) {
-        const ret = wasm.wasmharmonyclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress);
+    syncWithProgress(script_hashes, last_height, progress, schema_version) {
+        const ret = wasm.wasmharmonyclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -1972,6 +2216,29 @@ export class WasmHarmonyClient {
         const ptr1 = passArray8ToWasm0(query_server_static_pub, wasm.__wbindgen_malloc);
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.wasmharmonyclient_upgradeToSecureChannel(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret;
+    }
+    /**
+     * Wrap both server connections (hint + query) with the hybrid X25519 +
+     * ML-KEM-768 encrypted channel. See
+     * [`WasmDpfClient::upgrade_to_secure_channel_v2`]; arguments are
+     * `(hint, query)`.
+     * @param {Uint8Array} hint_server_static_pub
+     * @param {Uint8Array} hint_server_static_kem_ek
+     * @param {Uint8Array} query_server_static_pub
+     * @param {Uint8Array} query_server_static_kem_ek
+     * @returns {Promise<void>}
+     */
+    upgradeToSecureChannelV2(hint_server_static_pub, hint_server_static_kem_ek, query_server_static_pub, query_server_static_kem_ek) {
+        const ptr0 = passArray8ToWasm0(hint_server_static_pub, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(hint_server_static_kem_ek, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray8ToWasm0(query_server_static_pub, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray8ToWasm0(query_server_static_kem_ek, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmharmonyclient_upgradeToSecureChannelV2(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         return ret;
     }
     /**
@@ -2038,6 +2305,16 @@ export class WasmOramClient {
      */
     attest() {
         const ret = wasm.wasmoramclient_attest(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Hybrid counterpart of [`Self::attest`] (`REQ_ATTEST_V3`); `undefined`
+     * when the server has no hybrid channel. See
+     * [`WasmDpfClient::attest_v3`].
+     * @returns {Promise<WasmAttestVerification | undefined>}
+     */
+    attestV3() {
+        const ret = wasm.wasmoramclient_attestV3(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -2145,10 +2422,11 @@ export class WasmOramClient {
      * DPF/Harmony wrappers.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id) {
-        const ret = wasm.wasmoramclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
+    queryBatch(script_hashes, db_id, schema_version) {
+        const ret = wasm.wasmoramclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -2161,10 +2439,11 @@ export class WasmOramClient {
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
      * @param {number} padded_slots
+     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchPadded(script_hashes, db_id, padded_slots) {
-        const ret = wasm.wasmoramclient_queryBatchPadded(this.__wbg_ptr, script_hashes, db_id, padded_slots);
+    queryBatchPadded(script_hashes, db_id, padded_slots, schema_version) {
+        const ret = wasm.wasmoramclient_queryBatchPadded(this.__wbg_ptr, script_hashes, db_id, padded_slots, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
         return ret;
     }
     /**
@@ -2188,6 +2467,23 @@ export class WasmOramClient {
         const ptr0 = passArray8ToWasm0(server_static_pub, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmoramclient_upgradeToSecureChannel(this.__wbg_ptr, ptr0, len0);
+        return ret;
+    }
+    /**
+     * Wrap the connection with the hybrid X25519 + ML-KEM-768 encrypted
+     * channel. `attestV3()` must have returned a result first; pass its
+     * `serverStaticPub` and `serverStaticKemEk`. See
+     * [`WasmDpfClient::upgrade_to_secure_channel_v2`].
+     * @param {Uint8Array} server_static_pub
+     * @param {Uint8Array} server_static_kem_ek
+     * @returns {Promise<void>}
+     */
+    upgradeToSecureChannelV2(server_static_pub, server_static_kem_ek) {
+        const ptr0 = passArray8ToWasm0(server_static_pub, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(server_static_kem_ek, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmoramclient_upgradeToSecureChannelV2(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         return ret;
     }
     /**
@@ -2598,6 +2894,123 @@ export class WasmStandaloneSecureChannelV1 {
 if (Symbol.dispose) WasmStandaloneSecureChannelV1.prototype[Symbol.dispose] = WasmStandaloneSecureChannelV1.prototype.free;
 
 /**
+ * Same-socket 1-RTT hybrid X25519 + ML-KEM-768 channel bridge for browser
+ * clients.
+ */
+export class WasmStandaloneSecureChannelV2 {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmStandaloneSecureChannelV2Finalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmstandalonesecurechannelv2_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    attestRequest() {
+        const ret = wasm.wasmstandalonesecurechannelv2_attestRequest(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @param {Uint8Array} response_frame
+     */
+    completeHandshake(response_frame) {
+        const ptr0 = passArray8ToWasm0(response_frame, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmstandalonesecurechannelv2_completeHandshake(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {Uint8Array} server_static_pub
+     * @param {Uint8Array} server_static_kem_ek
+     * @returns {Uint8Array}
+     */
+    handshakeRequest(server_static_pub, server_static_kem_ek) {
+        const ptr0 = passArray8ToWasm0(server_static_pub, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(server_static_kem_ek, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmstandalonesecurechannelv2_handshakeRequest(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v3;
+    }
+    constructor() {
+        const ret = wasm.wasmstandalonesecurechannelv2_new();
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0] >>> 0;
+        WasmStandaloneSecureChannelV2Finalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Uint8Array} frame
+     * @returns {Uint8Array}
+     */
+    openFrame(frame) {
+        const ptr0 = passArray8ToWasm0(frame, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmstandalonesecurechannelv2_openFrame(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+    /**
+     * @param {Uint8Array} frame
+     * @returns {Uint8Array}
+     */
+    sealFrame(frame) {
+        const ptr0 = passArray8ToWasm0(frame, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmstandalonesecurechannelv2_sealFrame(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+    /**
+     * Verify a same-socket `RESP_ATTEST_V3` with the nonce bound to our
+     * hidden X25519 and ML-KEM-768 ephemeral keys. The handle is the one the
+     * classical bridge returns, so the AMD chain, binary-pin and policy
+     * checks apply unchanged; its `serverStaticKemEk` is the second key
+     * [`Self::handshake_request`] takes.
+     *
+     * `undefined` when the server answered with an error frame: it has no
+     * hybrid channel, and a [`WasmStandaloneSecureChannelV1`] can run on the
+     * same socket instead.
+     * @param {Uint8Array} response_frame
+     * @returns {WasmAttestVerification | undefined}
+     */
+    verifyAttestation(response_frame) {
+        const ptr0 = passArray8ToWasm0(response_frame, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmstandalonesecurechannelv2_verifyAttestation(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] === 0 ? undefined : WasmAttestVerification.__wrap(ret[0]);
+    }
+}
+if (Symbol.dispose) WasmStandaloneSecureChannelV2.prototype[Symbol.dispose] = WasmStandaloneSecureChannelV2.prototype.free;
+
+/**
  * WASM wrapper for SyncPlan.
  */
 export class WasmSyncPlan {
@@ -2818,16 +3231,19 @@ export function bucketMerkleSha256(data) {
  * # Arguments
  * * `catalog` - Database catalog from server
  * * `last_synced_height` - Last synced height (0 or undefined for fresh sync)
+ * * `schema_version` - DB schema of the script keys: 2 (HASH160, the
+ *   default) or 3 (SHA-256). A plan never crosses schemas.
  *
  * # Returns
  * A WasmSyncPlan with steps to execute.
  * @param {WasmDatabaseCatalog} catalog
  * @param {number | null} [last_synced_height]
+ * @param {number | null} [schema_version]
  * @returns {WasmSyncPlan}
  */
-export function computeSyncPlan(catalog, last_synced_height) {
+export function computeSyncPlan(catalog, last_synced_height, schema_version) {
     _assertClass(catalog, WasmDatabaseCatalog);
-    const ret = wasm.computeSyncPlan(catalog.__wbg_ptr, isLikeNone(last_synced_height) ? 0x100000001 : (last_synced_height) >>> 0);
+    const ret = wasm.computeSyncPlan(catalog.__wbg_ptr, isLikeNone(last_synced_height) ? 0x100000001 : (last_synced_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -3410,6 +3826,42 @@ function __wbg_get_imports() {
         __wbg__wbg_cb_unref_6b5b6b8576d35cb1: function(arg0) {
             arg0._wbg_cb_unref();
         },
+        __wbg_abort_5ef96933660780b7: function(arg0) {
+            arg0.abort();
+        },
+        __wbg_abort_6479c2d794ebf2ee: function(arg0, arg1) {
+            arg0.abort(arg1);
+        },
+        __wbg_addEventListener_3f4b57aea6662d2e: function() { return handleError(function (arg0, arg1, arg2, arg3) {
+            arg0.addEventListener(getStringFromWasm0(arg1, arg2), arg3);
+        }, arguments); },
+        __wbg_append_608dfb635ee8998f: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
+            arg0.append(getStringFromWasm0(arg1, arg2), getStringFromWasm0(arg3, arg4));
+        }, arguments); },
+        __wbg_arrayBuffer_eb8e9ca620af2a19: function() { return handleError(function (arg0) {
+            const ret = arg0.arrayBuffer();
+            return ret;
+        }, arguments); },
+        __wbg_body_ac1dad652946e6da: function(arg0) {
+            const ret = arg0.body;
+            return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+        __wbg_buffer_60b8043cd926067d: function(arg0) {
+            const ret = arg0.buffer;
+            return ret;
+        },
+        __wbg_byobRequest_6342e5f2b232c0f9: function(arg0) {
+            const ret = arg0.byobRequest;
+            return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+        __wbg_byteLength_607b856aa6c5a508: function(arg0) {
+            const ret = arg0.byteLength;
+            return ret;
+        },
+        __wbg_byteOffset_b26b63681c83856c: function(arg0) {
+            const ret = arg0.byteOffset;
+            return ret;
+        },
         __wbg_call_2d781c1f4d5c0ef8: function() { return handleError(function (arg0, arg1, arg2) {
             const ret = arg0.call(arg1, arg2);
             return ret;
@@ -3422,10 +3874,35 @@ function __wbg_get_imports() {
             const ret = arg0.call(arg1);
             return ret;
         }, arguments); },
+        __wbg_cancel_79b3bea07a1028e7: function(arg0) {
+            const ret = arg0.cancel();
+            return ret;
+        },
+        __wbg_catch_d7ed0375ab6532a5: function(arg0, arg1) {
+            const ret = arg0.catch(arg1);
+            return ret;
+        },
+        __wbg_clearTimeout_1daad5c6ee4fcd3b: function(arg0) {
+            const ret = clearTimeout(arg0);
+            return ret;
+        },
+        __wbg_clearTimeout_47a40e3be01ed7a3: function() { return handleError(function (arg0, arg1) {
+            arg0.clearTimeout(arg1);
+        }, arguments); },
+        __wbg_close_690d36108c557337: function() { return handleError(function (arg0) {
+            arg0.close();
+        }, arguments); },
+        __wbg_close_737b4b1fbc658540: function() { return handleError(function (arg0) {
+            arg0.close();
+        }, arguments); },
         __wbg_close_af26905c832a88cb: function() { return handleError(function (arg0) {
             arg0.close();
         }, arguments); },
         __wbg_code_aea376e2d265a64f: function(arg0) {
+            const ret = arg0.code;
+            return ret;
+        },
+        __wbg_code_bc4dde4d67926010: function(arg0) {
             const ret = arg0.code;
             return ret;
         },
@@ -3439,6 +3916,13 @@ function __wbg_get_imports() {
         },
         __wbg_done_08ce71ee07e3bd17: function(arg0) {
             const ret = arg0.done;
+            return ret;
+        },
+        __wbg_enqueue_ec3552838b4b7fbf: function() { return handleError(function (arg0, arg1) {
+            arg0.enqueue(arg1);
+        }, arguments); },
+        __wbg_entries_5b8fe91cea59610e: function(arg0) {
+            const ret = arg0.entries();
             return ret;
         },
         __wbg_entries_e8a20ff8c9757101: function(arg0) {
@@ -3456,8 +3940,23 @@ function __wbg_get_imports() {
                 wasm.__wbindgen_free(deferred0_0, deferred0_1, 1);
             }
         },
+        __wbg_fetch_5550a88cf343aaa9: function(arg0, arg1) {
+            const ret = arg0.fetch(arg1);
+            return ret;
+        },
+        __wbg_fetch_7a37768ab67c5bd8: function(arg0) {
+            const ret = fetch(arg0);
+            return ret;
+        },
         __wbg_getRandomValues_c44a50d8cfdaebeb: function() { return handleError(function (arg0, arg1) {
             arg0.getRandomValues(arg1);
+        }, arguments); },
+        __wbg_getRandomValues_cc7f052a444bb2ce: function() { return handleError(function (arg0, arg1) {
+            globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
+        }, arguments); },
+        __wbg_getReader_9facd4f899beac89: function() { return handleError(function (arg0) {
+            const ret = arg0.getReader();
+            return ret;
         }, arguments); },
         __wbg_get_326e41e095fb2575: function() { return handleError(function (arg0, arg1) {
             const ret = Reflect.get(arg0, arg1);
@@ -3471,14 +3970,40 @@ function __wbg_get_imports() {
             const ret = arg0[arg1 >>> 0];
             return ret;
         },
+        __wbg_get_done_d0ab690f8df5501f: function(arg0) {
+            const ret = arg0.done;
+            return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
         __wbg_get_unchecked_329cfe50afab7352: function(arg0, arg1) {
             const ret = arg0[arg1 >>> 0];
+            return ret;
+        },
+        __wbg_get_value_548ae6adf5a174e4: function(arg0) {
+            const ret = arg0.value;
+            return ret;
+        },
+        __wbg_has_926ef2ff40b308cf: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.has(arg0, arg1);
+            return ret;
+        }, arguments); },
+        __wbg_headers_eb2234545f9ff993: function(arg0) {
+            const ret = arg0.headers;
             return ret;
         },
         __wbg_instanceof_ArrayBuffer_101e2bf31071a9f6: function(arg0) {
             let result;
             try {
                 result = arg0 instanceof ArrayBuffer;
+            } catch (_) {
+                result = false;
+            }
+            const ret = result;
+            return ret;
+        },
+        __wbg_instanceof_Blob_c91af000f11c2d0b: function(arg0) {
+            let result;
+            try {
+                result = arg0 instanceof Blob;
             } catch (_) {
                 result = false;
             }
@@ -3499,6 +4024,16 @@ function __wbg_get_imports() {
             let result;
             try {
                 result = arg0 instanceof Map;
+            } catch (_) {
+                result = false;
+            }
+            const ret = result;
+            return ret;
+        },
+        __wbg_instanceof_Response_9b4d9fd451e051b1: function(arg0) {
+            let result;
+            try {
+                result = arg0 instanceof Response;
             } catch (_) {
                 result = false;
             }
@@ -3583,10 +4118,21 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
+        __wbg_message_e959edc81e4b6cb7: function(arg0, arg1) {
+            const ret = arg1.message;
+            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        },
         __wbg_msCrypto_bd5a034af96bcba6: function(arg0) {
             const ret = arg0.msCrypto;
             return ret;
         },
+        __wbg_new_0837727332ac86ba: function() { return handleError(function () {
+            const ret = new Headers();
+            return ret;
+        }, arguments); },
         __wbg_new_227d7c05414eb861: function() {
             const ret = new Error();
             return ret;
@@ -3605,6 +4151,14 @@ function __wbg_get_imports() {
         },
         __wbg_new_ab79df5bd7c26067: function() {
             const ret = new Object();
+            return ret;
+        },
+        __wbg_new_c518c60af666645b: function() { return handleError(function () {
+            const ret = new AbortController();
+            return ret;
+        }, arguments); },
+        __wbg_new_d15cb560a6a0e5f0: function(arg0, arg1) {
+            const ret = new Error(getStringFromWasm0(arg0, arg1));
             return ret;
         },
         __wbg_new_dd50bcc3f60ba434: function() { return handleError(function (arg0, arg1) {
@@ -3633,10 +4187,22 @@ function __wbg_get_imports() {
                 state0.a = state0.b = 0;
             }
         },
+        __wbg_new_with_byte_offset_and_length_b2ec5bf7b2f35743: function(arg0, arg1, arg2) {
+            const ret = new Uint8Array(arg0, arg1 >>> 0, arg2 >>> 0);
+            return ret;
+        },
         __wbg_new_with_length_825018a1616e9e55: function(arg0) {
             const ret = new Uint8Array(arg0 >>> 0);
             return ret;
         },
+        __wbg_new_with_str_and_init_b4b54d1a819bc724: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = new Request(getStringFromWasm0(arg0, arg1), arg2);
+            return ret;
+        }, arguments); },
+        __wbg_new_with_str_sequence_82c04ad794ead10e: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = new WebSocket(getStringFromWasm0(arg0, arg1), arg2);
+            return ret;
+        }, arguments); },
         __wbg_next_11b99ee6237339e3: function() { return handleError(function (arg0) {
             const ret = arg0.next();
             return ret;
@@ -3665,6 +4231,13 @@ function __wbg_get_imports() {
             const ret = arg0.process;
             return ret;
         },
+        __wbg_protocol_1ac9e6bde227a312: function(arg0, arg1) {
+            const ret = arg1.protocol;
+            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        },
         __wbg_prototypesetcall_d62e5099504357e6: function(arg0, arg1, arg2) {
             Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
         },
@@ -3682,6 +4255,10 @@ function __wbg_get_imports() {
         __wbg_randomFillSync_6c25eac9869eb53c: function() { return handleError(function (arg0, arg1) {
             arg0.randomFillSync(arg1);
         }, arguments); },
+        __wbg_read_7f593a961a7f80ed: function(arg0) {
+            const ret = arg0.read();
+            return ret;
+        },
         __wbg_readyState_1f1e7f1bdf9f4d42: function(arg0) {
             const ret = arg0.readyState;
             return ret;
@@ -3693,6 +4270,12 @@ function __wbg_get_imports() {
             getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
             getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
+        __wbg_releaseLock_ef7766a5da654ff8: function(arg0) {
+            arg0.releaseLock();
+        },
+        __wbg_removeEventListener_c15bc311b6a5d11f: function() { return handleError(function (arg0, arg1, arg2, arg3) {
+            arg0.removeEventListener(getStringFromWasm0(arg1, arg2), arg3);
+        }, arguments); },
         __wbg_require_b4edbdcf3e2a1ef0: function() { return handleError(function () {
             const ret = module.require;
             return ret;
@@ -3701,9 +4284,23 @@ function __wbg_get_imports() {
             const ret = Promise.resolve(arg0);
             return ret;
         },
+        __wbg_respond_e286ee502e7cf7e4: function() { return handleError(function (arg0, arg1) {
+            arg0.respond(arg1 >>> 0);
+        }, arguments); },
+        __wbg_send_4a1dc66e8653e5ed: function() { return handleError(function (arg0, arg1, arg2) {
+            arg0.send(getStringFromWasm0(arg1, arg2));
+        }, arguments); },
         __wbg_send_d31a693c975dea74: function() { return handleError(function (arg0, arg1, arg2) {
             arg0.send(getArrayU8FromWasm0(arg1, arg2));
         }, arguments); },
+        __wbg_setTimeout_6613a51400c1bf9f: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = arg0.setTimeout(arg1, arg2);
+            return ret;
+        }, arguments); },
+        __wbg_setTimeout_b4a9096784635514: function(arg0, arg1) {
+            const ret = setTimeout(arg0, arg1);
+            return ret;
+        },
         __wbg_set_282384002438957f: function(arg0, arg1, arg2) {
             arg0[arg1 >>> 0] = arg2;
         },
@@ -3714,12 +4311,36 @@ function __wbg_get_imports() {
             const ret = Reflect.set(arg0, arg1, arg2);
             return ret;
         }, arguments); },
+        __wbg_set_8c0b3ffcf05d61c2: function(arg0, arg1, arg2) {
+            arg0.set(getArrayU8FromWasm0(arg1, arg2));
+        },
         __wbg_set_bf7251625df30a02: function(arg0, arg1, arg2) {
             const ret = arg0.set(arg1, arg2);
             return ret;
         },
         __wbg_set_binaryType_3dcf8281ec100a8f: function(arg0, arg1) {
             arg0.binaryType = __wbindgen_enum_BinaryType[arg1];
+        },
+        __wbg_set_body_a3d856b097dfda04: function(arg0, arg1) {
+            arg0.body = arg1;
+        },
+        __wbg_set_cache_ec7e430c6056ebda: function(arg0, arg1) {
+            arg0.cache = __wbindgen_enum_RequestCache[arg1];
+        },
+        __wbg_set_credentials_ed63183445882c65: function(arg0, arg1) {
+            arg0.credentials = __wbindgen_enum_RequestCredentials[arg1];
+        },
+        __wbg_set_handle_event_d54649fda219fb74: function(arg0, arg1) {
+            arg0.handleEvent = arg1;
+        },
+        __wbg_set_headers_3c8fecc693b75327: function(arg0, arg1) {
+            arg0.headers = arg1;
+        },
+        __wbg_set_method_8c015e8bcafd7be1: function(arg0, arg1, arg2) {
+            arg0.method = getStringFromWasm0(arg1, arg2);
+        },
+        __wbg_set_mode_5a87f2c809cf37c2: function(arg0, arg1) {
+            arg0.mode = __wbindgen_enum_RequestMode[arg1];
         },
         __wbg_set_onclose_8da801226bdd7a7b: function(arg0, arg1) {
             arg0.onclose = arg1;
@@ -3732,6 +4353,19 @@ function __wbg_get_imports() {
         },
         __wbg_set_onopen_34e3e24cf9337ddd: function(arg0, arg1) {
             arg0.onopen = arg1;
+        },
+        __wbg_set_referrer_4f2f273104bee6d0: function(arg0, arg1, arg2) {
+            arg0.referrer = getStringFromWasm0(arg1, arg2);
+        },
+        __wbg_set_referrer_policy_3cea8b6e31a9e636: function(arg0, arg1) {
+            arg0.referrerPolicy = __wbindgen_enum_ReferrerPolicy[arg1];
+        },
+        __wbg_set_signal_0cebecb698f25d21: function(arg0, arg1) {
+            arg0.signal = arg1;
+        },
+        __wbg_signal_166e1da31adcac18: function(arg0) {
+            const ret = arg0.signal;
+            return ret;
         },
         __wbg_stack_3b0d974bbf31e44f: function(arg0, arg1) {
             const ret = arg1.stack;
@@ -3756,6 +4390,10 @@ function __wbg_get_imports() {
             const ret = typeof window === 'undefined' ? null : window;
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
         },
+        __wbg_status_318629ab93a22955: function(arg0) {
+            const ret = arg0.status;
+            return ret;
+        },
         __wbg_subarray_a068d24e39478a8a: function(arg0, arg1, arg2) {
             const ret = arg0.subarray(arg1 >>> 0, arg2 >>> 0);
             return ret;
@@ -3764,12 +4402,38 @@ function __wbg_get_imports() {
             const ret = arg0.then(arg1);
             return ret;
         },
+        __wbg_then_9e335f6dd892bc11: function(arg0, arg1, arg2) {
+            const ret = arg0.then(arg1, arg2);
+            return ret;
+        },
+        __wbg_url_778f9516ea867e17: function(arg0, arg1) {
+            const ret = arg1.url;
+            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        },
+        __wbg_url_7fefc1820fba4e0c: function(arg0, arg1) {
+            const ret = arg1.url;
+            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+        },
         __wbg_value_21fc78aab0322612: function(arg0) {
             const ret = arg0.value;
             return ret;
         },
         __wbg_versions_276b2795b1c6a219: function(arg0) {
             const ret = arg0.versions;
+            return ret;
+        },
+        __wbg_view_f68a712e7315f8b2: function(arg0) {
+            const ret = arg0.view;
+            return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+        __wbg_wasClean_69f68dc4ed2d2cc7: function(arg0) {
+            const ret = arg0.wasClean;
             return ret;
         },
         __wbg_wasmannounceverification_new: function(arg0) {
@@ -3797,51 +4461,76 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 430, function: Function { arguments: [Externref], shim_idx: 431, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h490263039c0c107c, wasm_bindgen__convert__closures_____invoke__h9bbb2438131d711c);
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1056, function: Function { arguments: [NamedExternref("ErrorEvent")], shim_idx: 1057, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h453df02736a790bd, wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440);
             return ret;
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 546, function: Function { arguments: [NamedExternref("ErrorEvent")], shim_idx: 549, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hbb2220217e06b0a4, wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303);
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1056, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1057, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h453df02736a790bd, wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440_1);
             return ret;
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 546, function: Function { arguments: [NamedExternref("Event")], shim_idx: 549, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hbb2220217e06b0a4, wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_2);
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1247, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 1248, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hf963a919017e64ab, wasm_bindgen__convert__closures_____invoke__hb3d3fb2a961454bc);
             return ret;
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 546, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 549, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hbb2220217e06b0a4, wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_3);
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2552, function: Function { arguments: [], shim_idx: 2553, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__had0219795ceaf493, wasm_bindgen__convert__closures_____invoke__h43ea7397fd5d8c56);
             return ret;
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 546, function: Function { arguments: [], shim_idx: 547, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hbb2220217e06b0a4, wasm_bindgen__convert__closures_____invoke__h36a475de1b4f2273);
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2594, function: Function { arguments: [Externref], shim_idx: 2595, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h59e68fbb7dc31ae4, wasm_bindgen__convert__closures_____invoke__h9cbd9712b7573ba7);
             return ret;
         },
-        __wbindgen_cast_0000000000000006: function(arg0) {
+        __wbindgen_cast_0000000000000006: function(arg0, arg1) {
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2757, function: Function { arguments: [], shim_idx: 2758, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h16f414d9144c85a8, wasm_bindgen__convert__closures_____invoke__h43b42a0c750bcbc9);
+            return ret;
+        },
+        __wbindgen_cast_0000000000000007: function(arg0, arg1) {
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2760, function: Function { arguments: [], shim_idx: 2761, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+            const ret = makeClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h31e72bac1b48cbd5, wasm_bindgen__convert__closures_____invoke__h847b169bacfd18ee);
+            return ret;
+        },
+        __wbindgen_cast_0000000000000008: function(arg0, arg1) {
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 3112, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 3113, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h857104e50f0317e6, wasm_bindgen__convert__closures_____invoke__h4d627d7b95cc2745);
+            return ret;
+        },
+        __wbindgen_cast_0000000000000009: function(arg0, arg1) {
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 4148, function: Function { arguments: [], shim_idx: 4149, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h759d5c350e6c595f, wasm_bindgen__convert__closures_____invoke__h693c6af92e96858d);
+            return ret;
+        },
+        __wbindgen_cast_000000000000000a: function(arg0, arg1) {
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 4157, function: Function { arguments: [Externref], shim_idx: 4158, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h0baaaf517d29d78d, wasm_bindgen__convert__closures_____invoke__h0cf6a122f9e45e86);
+            return ret;
+        },
+        __wbindgen_cast_000000000000000b: function(arg0) {
             // Cast intrinsic for `F64 -> Externref`.
             const ret = arg0;
             return ret;
         },
-        __wbindgen_cast_0000000000000007: function(arg0) {
+        __wbindgen_cast_000000000000000c: function(arg0) {
             // Cast intrinsic for `I64 -> Externref`.
             const ret = arg0;
             return ret;
         },
-        __wbindgen_cast_0000000000000008: function(arg0, arg1) {
+        __wbindgen_cast_000000000000000d: function(arg0, arg1) {
             // Cast intrinsic for `Ref(Slice(U8)) -> NamedExternref("Uint8Array")`.
             const ret = getArrayU8FromWasm0(arg0, arg1);
             return ret;
         },
-        __wbindgen_cast_0000000000000009: function(arg0, arg1) {
+        __wbindgen_cast_000000000000000e: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;
         },
-        __wbindgen_cast_000000000000000a: function(arg0) {
+        __wbindgen_cast_000000000000000f: function(arg0) {
             // Cast intrinsic for `U64 -> Externref`.
             const ret = BigInt.asUintN(64, arg0);
             return ret;
@@ -3862,24 +4551,44 @@ function __wbg_get_imports() {
     };
 }
 
-function wasm_bindgen__convert__closures_____invoke__h36a475de1b4f2273(arg0, arg1) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h36a475de1b4f2273(arg0, arg1);
+function wasm_bindgen__convert__closures_____invoke__h43ea7397fd5d8c56(arg0, arg1) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h43ea7397fd5d8c56(arg0, arg1);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h43b42a0c750bcbc9(arg0, arg1) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h43b42a0c750bcbc9(arg0, arg1);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_2(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_2(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h847b169bacfd18ee(arg0, arg1) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h847b169bacfd18ee(arg0, arg1);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_3(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_3(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h693c6af92e96858d(arg0, arg1) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h693c6af92e96858d(arg0, arg1);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h9bbb2438131d711c(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bbb2438131d711c(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440(arg0, arg1, arg2);
+}
+
+function wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440_1(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440_1(arg0, arg1, arg2);
+}
+
+function wasm_bindgen__convert__closures_____invoke__hb3d3fb2a961454bc(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__hb3d3fb2a961454bc(arg0, arg1, arg2);
+}
+
+function wasm_bindgen__convert__closures_____invoke__h9cbd9712b7573ba7(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h9cbd9712b7573ba7(arg0, arg1, arg2);
+}
+
+function wasm_bindgen__convert__closures_____invoke__h4d627d7b95cc2745(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h4d627d7b95cc2745(arg0, arg1, arg2);
+}
+
+function wasm_bindgen__convert__closures_____invoke__h0cf6a122f9e45e86(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h0cf6a122f9e45e86(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
@@ -3891,6 +4600,30 @@ function wasm_bindgen__convert__closures_____invoke__h1227e1e7bfd44bf9(arg0, arg
 
 
 const __wbindgen_enum_BinaryType = ["blob", "arraybuffer"];
+
+
+const __wbindgen_enum_ReadableStreamType = ["bytes"];
+
+
+const __wbindgen_enum_ReferrerPolicy = ["", "no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "unsafe-url", "same-origin", "strict-origin", "strict-origin-when-cross-origin"];
+
+
+const __wbindgen_enum_RequestCache = ["default", "no-store", "reload", "no-cache", "force-cache", "only-if-cached"];
+
+
+const __wbindgen_enum_RequestCredentials = ["omit", "same-origin", "include"];
+
+
+const __wbindgen_enum_RequestMode = ["same-origin", "no-cors", "cors", "navigate"];
+const IntoUnderlyingByteSourceFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_intounderlyingbytesource_free(ptr >>> 0, 1));
+const IntoUnderlyingSinkFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_intounderlyingsink_free(ptr >>> 0, 1));
+const IntoUnderlyingSourceFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_intounderlyingsource_free(ptr >>> 0, 1));
 const WasmAnnounceVerificationFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmannounceverification_free(ptr >>> 0, 1));
@@ -3927,6 +4660,9 @@ const WasmQueryResultFinalization = (typeof FinalizationRegistry === 'undefined'
 const WasmStandaloneSecureChannelV1Finalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmstandalonesecurechannelv1_free(ptr >>> 0, 1));
+const WasmStandaloneSecureChannelV2Finalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmstandalonesecurechannelv2_free(ptr >>> 0, 1));
 const WasmSyncPlanFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmsyncplan_free(ptr >>> 0, 1));
@@ -4089,6 +4825,31 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function makeClosure(arg0, arg1, dtor, f) {
+    const state = { a: arg0, b: arg1, cnt: 1, dtor };
+    const real = (...args) => {
+
+        // First up with a closure we increment the internal reference
+        // count. This ensures that the Rust closure environment won't
+        // be deallocated while we're invoking it.
+        state.cnt++;
+        try {
+            return f(state.a, state.b, ...args);
+        } finally {
+            real._wbg_cb_unref();
+        }
+    };
+    real._wbg_cb_unref = () => {
+        if (--state.cnt === 0) {
+            state.dtor(state.a, state.b);
+            state.a = 0;
+            CLOSURE_DTORS.unregister(state);
+        }
+    };
+    CLOSURE_DTORS.register(real, state, state);
+    return real;
 }
 
 function makeMutClosure(arg0, arg1, dtor, f) {

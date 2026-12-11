@@ -16,9 +16,9 @@ import {
 } from './constants.js';
 
 import {
-  deriveGroups, deriveCuckooKeyGeneric, cuckooHash,
+  deriveGroups, deriveGroupsV3, deriveCuckooKeyGeneric, cuckooHash, cuckooHashV3,
   deriveChunkGroups,
-  splitmix64, computeTag,
+  splitmix64, computeTag, computeTagV3,
   sha256,
 } from './hash.js';
 
@@ -27,26 +27,29 @@ import { decodeResultData, DummyRng } from './codec.js';
 import { unpackOnionPlaintext } from './onion-unpack.js';
 import { findEntryInOnionPirIndexResult } from './scan.js';
 import { ManagedWebSocket } from './ws.js';
-import { fetchServerInfoJson } from './server-info.js';
+import { catalogSchemaVersion, fetchServerInfoJson } from './server-info.js';
 import {
   requireSdkWasm,
   type WasmAnnounceVerification,
-  type WasmAttestVerification,
   type WasmDatabaseProof,
-  type WasmStandaloneSecureChannelV1,
 } from './sdk-bridge.js';
 import { computeParentN, ZERO_HASH } from './merkle.js';
 import {
+  entryLeafHash, indexLeafHash, IN_BIN_LEVELS, payloadBytes, rootOfTop, superRoot, verifyPath,
+} from './onion-merkle-v3.js';
+import {
   arkFingerprint,
   checkOperatorIdentity,
+  openStandaloneSecureChannel,
   summariseAttestation,
   verifyDatabaseProofs,
   type OperatorIdentity,
   type ServerAttestation,
+  type StandaloneSecureChannel,
 } from './verification.js';
 import type { ServerAttestPin } from './attest-pin.js';
 
-import type { UtxoEntry, QueryResult, ConnectionState } from './types.js';
+import type { UtxoEntry, QueryResult, ConnectionState, OnionMerkleLeaf } from './types.js';
 import type { DatabaseProofPin, DatabaseProofStatus } from './db-proof.js';
 import type {
   DatabaseCatalog,
@@ -68,14 +71,8 @@ import {
 
 // ─── Constants for OnionPIR v2 layout ─────────────────────────────────────
 
-// Post-port (commit 7): the byte count per decrypted bin is no longer a
-// hardcoded 3840 — it equals `params_info().entry_size` (3328 for
-// CONFIG_N2048_K1, 19968 for CONFIG_N4096_K2_MP). The TS port of the
-// Rust `pir-core::onion_unpack` helper at `./onion-unpack.ts` returns
-// exactly `entry_size` bytes from `decryptResponse`. The legacy
-// constant is kept as a defensive upper-bound fallback only; the
-// runtime `params.entrySize` is the source of truth at each call site.
-const PACKED_ENTRY_SIZE = 3840;
+// The byte count per decrypted bin equals `params_info().entry_size`.
+// The TS port of `pir-core::onion_unpack` returns exactly that many bytes.
 
 /** Chunk cuckoo: 6 hash functions, group_size=1 */
 const CHUNK_CUCKOO_NUM_HASHES = 6;
@@ -109,12 +106,14 @@ const REQ_ONIONPIR_CHUNK_QUERY  = 0x52;
 const RESP_KEYS_ACK             = 0x50;
 const RESP_ONIONPIR_INDEX_RESULT  = 0x51;
 const RESP_ONIONPIR_CHUNK_RESULT  = 0x52;
+const RESP_ERROR                = 0xff;
 
 // ─── WASM module types ────────────────────────────────────────────────────
 //
 // Post-port surface (onionpir rev 2402b16, upstream's wasm/bindings.cpp +
-// hand-written .d.ts at web/public/wasm/onionpir_client.d.ts). The
-// onionpir_client.wasm in web/public/wasm/ is rebuilt from this rev:
+// hand-written .d.ts at web/public/wasm/onionpir_client.d.ts). The checked-in
+// onionpir_client.mjs/.wasm artifacts are rebuilt from rev 3a77e28; see
+// web/public/wasm/BUILD_PROVENANCE.md for the full revision and hashes.
 //
 //   * `OnionPirClient(numEntries)`, `createClientFromSecretKey(numEntries,
 //     clientId, secretKey)` and `paramsInfo(numEntries)` each take the
@@ -403,6 +402,19 @@ export function responsePayloadFromFrame(frame: Uint8Array, expectedVariant?: nu
     );
   }
   const payload = frame.slice(4);
+  if (expectedVariant !== undefined && payload[0] === RESP_ERROR && expectedVariant !== RESP_ERROR) {
+    // `[0xff][u32 length][UTF-8 message]`: say what the server said, e.g.
+    // that it rejected keys made for another OnionPIR parameter set.
+    let message = '';
+    if (payload.length >= 5) {
+      const length = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+        .getUint32(1, true);
+      if (5 + length <= payload.length) {
+        message = new TextDecoder().decode(payload.subarray(5, 5 + length));
+      }
+    }
+    throw new Error(`Server error: ${message || 'malformed error response'}`);
+  }
   if (expectedVariant !== undefined && payload[0] !== expectedVariant) {
     throw new Error(
       `Unexpected response variant: expected 0x${expectedVariant.toString(16)}, ` +
@@ -619,6 +631,8 @@ function checkTreeTopAnchor(
     return false;
   }
 
+  if (info.in_bin_levels) return checkInBinTreeTops(info, allTops, logErr);
+
   // Per-tree arity must match the JSON arity (build/JSON drift guard).
   for (let t = 0; t < allTops.length; t++) {
     if (allTops[t].arity !== info.arity) {
@@ -648,6 +662,48 @@ function checkTreeTopAnchor(
       `[PIR-AUDIT] OnionPIR Merkle: SUPER-ROOT MISMATCH — computed from ` +
       `${allTops.length} per-group roots != pinned anchor — ` +
       'REJECTING ALL LEAVES (blob corrupt or server lied)',
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The DB V3 half of `checkTreeTopAnchor` — mirrors the Rust
+ * `check_in_bin_tree_tops`. Every tree-top is the single level-8 node list
+ * of a binary tree, and the roots computed from them — the INDEX roots,
+ * then the CHUNK root — hash to `info.super_root` under the DB V3 domain.
+ */
+function checkInBinTreeTops(
+  info: OnionPirMerkleInfoJson,
+  allTops: OnionTreeTopCache[],
+  logErr: (msg: string) => void,
+): boolean {
+  const roots: Uint8Array[] = [];
+  for (let t = 0; t < allTops.length; t++) {
+    const top = allTops[t];
+    const root = top.arity === 2 && top.cacheFromLevel === IN_BIN_LEVELS && top.levels.length === 1
+      ? rootOfTop(top.levels[0])
+      : null;
+    if (!root) {
+      logErr(
+        `[PIR-AUDIT] OnionPIR Merkle: tree-top ${t} is not the level-${IN_BIN_LEVELS} ` +
+        'nodes of a binary tree — REJECTING ALL LEAVES',
+      );
+      return false;
+    }
+    roots.push(root);
+  }
+  // The tree count is `index.k + data.k`, checked by the caller.
+  const chunkRoots = roots.slice(info.index.k);
+  if (
+    info.data.k !== 1 ||
+    chunkRoots.length !== 1 ||
+    !bytesEqual(superRoot(roots.slice(0, info.index.k), chunkRoots[0]), hexToBytes(info.super_root))
+  ) {
+    logErr(
+      `[PIR-AUDIT] OnionPIR Merkle: DB V3 SUPER-ROOT MISMATCH over ${allTops.length} ` +
+      'tree-tops — REJECTING ALL LEAVES',
     );
     return false;
   }
@@ -738,7 +794,7 @@ interface FheKeys {
 
 export class OnionPirWebClient {
   private ws: ManagedWebSocket | null = null;
-  private secureChannel: WasmStandaloneSecureChannelV1 | null = null;
+  private secureChannel: StandaloneSecureChannel | null = null;
   /** Funds metered frames when the server requires credits (docs/CREDITS.md). */
   private credited: CreditedChannel | null = null;
   private config: OnionPirClientConfig;
@@ -756,6 +812,7 @@ export class OnionPirWebClient {
   private totalPacked = 0;
   private indexSlotsPerBin = 0;
   private indexSlotSize = 0;
+  private schemaVersion: 2 | 3 = 2;
 
   // WASM module
   private wasmModule: OnionPirModule | null = null;
@@ -772,6 +829,9 @@ export class OnionPirWebClient {
 
   /** Onion super-roots of verified database proofs, by dbId. */
   private provenRoots = new Map<number, string>();
+  /** Onion tree-tops fetched on this connection, by dbId, with the Merkle
+   * info (root included) `checkTreeTopAnchor` accepted them for. */
+  private treeTops = new Map<number, { info: string; tops: OnionTreeTopCache[] }>();
   private databaseProofStatuses = new Map<number, DatabaseProofStatus>();
   attestation: ServerAttestation = { state: 'unattested' };
   operatorIdentity: OperatorIdentity = { state: 'not-checked' };
@@ -795,6 +855,7 @@ export class OnionPirWebClient {
     this.fhe = null;
     this.registeredDbs.clear();
     this.provenRoots.clear();
+    this.treeTops.clear();
     this.databaseProofStatuses.clear();
     this.catalog = null;
     this.serverInfo = null;
@@ -823,6 +884,10 @@ export class OnionPirWebClient {
         chunkMasterSeed: `0x${db.chunkMasterSeed.toString(16)}`,
         anchorKind: db.anchorKind,
         anchorHex: db.anchorHex,
+        schemaVersion: catalogSchemaVersion(db),
+        scriptHashLength: db.scriptHashLength ?? (catalogSchemaVersion(db) === 3 ? 32 : 20),
+        tagSize: db.tagSize ?? (catalogSchemaVersion(db) === 3 ? 16 : 8),
+        indexSlotSize: db.indexSlotSize ?? (catalogSchemaVersion(db) === 3 ? 21 : 13),
       })),
     };
     return requireSdkWasm().WasmDatabaseCatalog.fromJson(json);
@@ -894,6 +959,13 @@ export class OnionPirWebClient {
     this.totalPacked = opi.total_packed_entries;
     this.indexSlotsPerBin = opi.index_slots_per_bin;
     this.indexSlotSize = opi.index_slot_size;
+    this.schemaVersion = entry ? catalogSchemaVersion(entry) : 2;
+    const expectedSlotSize = this.schemaVersion === 3 ? 23 : 15;
+    if (this.indexSlotSize !== expectedSlotSize) {
+      throw new Error(
+        `Onion INDEX slot size ${this.indexSlotSize} does not match DB schema ${this.schemaVersion}`,
+      );
+    }
   }
 
   /**
@@ -908,7 +980,10 @@ export class OnionPirWebClient {
       info.arity > 0 &&
       /^[0-9a-f]{64}$/.test(info.super_root) &&
       info.index?.k > 0 &&
-      info.data?.k > 0
+      info.data?.k > 0 &&
+      // In-bin siblings are DB V3's and no other layout's.
+      (!info.in_bin_levels ||
+        (info.in_bin_levels === IN_BIN_LEVELS && info.arity === 2 && info.data.k === 1))
     );
   }
 
@@ -1047,32 +1122,30 @@ export class OnionPirWebClient {
    * server has a channel key, then check the operator identity (when a key is
    * pinned) and enable credits. Outcomes go to the callbacks. */
   private async attestAndUpgrade(socket: ManagedWebSocket): Promise<void> {
-    const channel = new (requireSdkWasm().WasmStandaloneSecureChannelV1)();
-    let att: WasmAttestVerification | null = null;
+    const { att, channel, keyExchange } = await openStandaloneSecureChannel(
+      (frame) => socket.sendRaw(frame),
+      (attested) => {
+        this.attestation = summariseAttestation(
+          attested,
+          this.config.expectedServerPin,
+          arkFingerprint(this.config.expectedArkFingerprint),
+        );
+        this.config.onAttestation?.(this.attestation);
+      },
+      (msg, level) => this.log(`OnionPIR ${msg}`, level),
+      this.config.expectedServerPin?.requireHybridChannel === true,
+    );
     try {
-      try {
-        att = channel.verifyAttestation(await socket.sendRaw(channel.attestRequest()));
-      } catch (error) {
-        this.log(`OnionPIR attest failed: ${(error as Error)?.message ?? String(error)}`, 'error');
-      }
-      this.attestation = summariseAttestation(
-        att,
-        this.config.expectedServerPin,
-        arkFingerprint(this.config.expectedArkFingerprint),
-      );
-      this.config.onAttestation?.(this.attestation);
-      if (!att || att.serverStaticPub.every((byte) => byte === 0)) {
-        this.log('OnionPIR channel left in cleartext: no channel key', 'info');
-        return;
-      }
-
-      channel.completeHandshake(await socket.sendRaw(channel.handshakeRequest()), att.serverStaticPub);
+      if (!channel) return;
       socket.setFrameCodec({
         encode: (frame) => channel.sealFrame(frame),
         decode: (frame) => channel.openFrame(frame),
       });
       this.secureChannel = channel;
-      this.log('OnionPIR same-socket secure channel established', 'success');
+      this.log(
+        `OnionPIR same-socket secure channel established (${keyExchange === 'x25519-mlkem768' ? 'X25519 + ML-KEM-768' : 'X25519'})`,
+        'success',
+      );
 
       if (this.config.pinnedOperatorPubkey) {
         this.operatorIdentity = await checkOperatorIdentity(
@@ -1085,7 +1158,7 @@ export class OnionPirWebClient {
       }
       await this.enableCredits(socket);
     } finally {
-      if (this.secureChannel !== channel) channel.free();
+      if (channel && this.secureChannel !== channel) channel.free();
       att?.free();
     }
   }
@@ -1146,9 +1219,10 @@ export class OnionPirWebClient {
     }
   }
 
-  /** Take a pin-matched v2 proof's Onion root as the database's Merkle root.
-   * Throws, consuming `proof`, when the proof's layout does not match the
-   * server's query metadata. */
+  /** Take a pin-matched typed proof's Onion root as the database's Merkle
+   * root: evidence v2 for a DB V2 database, v3 for DB V3. Throws, consuming
+   * `proof`, when the proof's layout does not match the server's query
+   * metadata. */
   installVerifiedDatabaseProof(proof: WasmDatabaseProof): void {
     try {
       const catalogEntry = this.catalog?.databases.find((db) => db.dbId === proof.dbId);
@@ -1164,10 +1238,13 @@ export class OnionPirWebClient {
         indexSlotsPerBin: proof.onionIndexSlotsPerBin,
         indexSlotSize: proof.onionIndexSlotSize,
       };
-      if (proof.proofVersion !== 2 || Object.values(typed).some(
+      const schemaVersion = catalogSchemaVersion(catalogEntry);
+      if (proof.proofVersion !== schemaVersion || Object.values(typed).some(
         (value) => !Number.isInteger(value) || (value ?? 0) <= 0,
       )) {
-        throw new Error(`db ${proof.dbId} proof is missing a valid v2 Onion layout`);
+        throw new Error(
+          `db ${proof.dbId} (DB V${schemaVersion}) proof is missing a valid v${schemaVersion} Onion layout`,
+        );
       }
       if (proof.height !== catalogEntry.height || proof.fromHeight !== catalogEntry.baseHeight) {
         throw new Error(`db ${proof.dbId} proof/catalog height changed during install`);
@@ -1179,9 +1256,13 @@ export class OnionPirWebClient {
       const indexSlotSize = typed.indexSlotSize!;
       const indexK = 75;
       const chunkK = 80;
-      const merkleArity = proof.onionEntrySize / 32;
-      const merkleIndexNumPt = Math.ceil(indexBinsPerTable / merkleArity);
-      const merkleDataNumPt = Math.ceil(chunkBinsPerTable / merkleArity);
+      // DB V3: binary trees with 8 sibling levels in each bin, one per INDEX
+      // group and one over the packed entries, and no sibling DB. DB V2: one
+      // arity-(entry_size / 32) tree and one sibling DB per group.
+      const inBin = schemaVersion === 3;
+      const merkleArity = inBin ? 2 : proof.onionEntrySize / 32;
+      const merkleIndexNumPt = inBin ? 0 : Math.ceil(indexBinsPerTable / merkleArity);
+      const merkleDataNumPt = inBin ? 0 : Math.ceil(chunkBinsPerTable / merkleArity);
       const mismatches: string[] = [];
       const check = (field: string, actual: unknown, expected: unknown) => {
         if (actual !== expected) mismatches.push(`${field}: expected ${String(expected)}, got ${String(actual)}`);
@@ -1210,16 +1291,26 @@ export class OnionPirWebClient {
       }
       check('onion.index_slots_per_bin', advertised.index_slots_per_bin, indexSlotsPerBin);
       check('onion.index_slot_size', advertised.index_slot_size, indexSlotSize);
+      check('proof.index_slot_size', indexSlotSize, schemaVersion === 3 ? 23 : 15);
       check('merkle.arity', merkle.arity, merkleArity);
+      check('merkle.in_bin_levels', merkle.in_bin_levels ?? 0, inBin ? IN_BIN_LEVELS : 0);
       check('merkle.index.k', merkle.index.k, indexK);
-      check('merkle.data.k', merkle.data.k, chunkK);
+      check('merkle.data.k', merkle.data.k, inBin ? 1 : chunkK);
       check('merkle.index.num_pt', merkle.index.num_pt, merkleIndexNumPt);
       check('merkle.data.num_pt', merkle.data.num_pt, merkleDataNumPt);
       check('local index entry_size', this.wasmModule!.paramsInfo(indexBinsPerTable).entrySize, proof.onionEntrySize);
       check('local chunk entry_size', this.wasmModule!.paramsInfo(chunkBinsPerTable).entrySize, proof.onionEntrySize);
-      check('Merkle sibling entry_size', merkleArity * 32, proof.onionEntrySize);
+      if (inBin) {
+        check(
+          'proof.index_slots_per_bin',
+          indexSlotsPerBin,
+          Math.floor((payloadBytes(proof.onionEntrySize) ?? 0) / indexSlotSize),
+        );
+      } else {
+        check('Merkle sibling entry_size', merkleArity * 32, proof.onionEntrySize);
+      }
       if (mismatches.length > 0) {
-        throw new Error(`db ${proof.dbId} proof-v2 query-layout mismatch: ${mismatches.join('; ')}`);
+        throw new Error(`db ${proof.dbId} proof query-layout mismatch: ${mismatches.join('; ')}`);
       }
       const root = proof.onionSuperRootHex.toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(root)) {
@@ -1325,10 +1416,25 @@ export class OnionPirWebClient {
     if (dbIdOverride !== undefined) this.setDbId(dbIdOverride);
     const dbId = this.dbId;
     if (scriptHashes.length === 0) return [];
+    const keyLength = this.schemaVersion === 3 ? 32 : 20;
+    for (const [index, key] of scriptHashes.entries()) {
+      if (key.length !== keyLength) {
+        throw new Error(`scriptKey[${index}] must be ${keyLength} bytes for schema ${this.schemaVersion}`);
+      }
+    }
 
     const progress = onProgress ?? (() => {});
     this.log(`=== Batch query: ${scriptHashes.length} script hashes (dbId=${dbId}, bins=${this.indexBins}/${this.chunkBins}) ===`);
     this.log(`[PIR-AUDIT] Query parameters: K=${this.indexK} index groups, K_CHUNK=${this.chunkK} chunk groups, INDEX_CUCKOO_NUM_HASHES=${INDEX_CUCKOO_NUM_HASHES}`);
+
+    // A DB V3 bin ends in its Merkle path; the server's Merkle metadata must
+    // describe that layout and no other.
+    const inBinLevels = this.getOnionPirMerkleForDb(dbId)?.in_bin_levels ?? 0;
+    if (this.hasMerkleForDb(dbId) && (inBinLevels > 0) !== (this.schemaVersion === 3)) {
+      throw new Error(
+        `Onion Merkle layout (in_bin_levels=${inBinLevels}) does not match DB schema ${this.schemaVersion}`,
+      );
+    }
 
     progress('Setup', 'Creating PIR client...');
     const fhe = this.fheKeys(this.wasmModule);
@@ -1421,8 +1527,10 @@ export class OnionPirWebClient {
 
       // Prepare per-address info
       const addrInfos = scriptHashes.map(sh => ({
-        tag: computeTag(this.tagSeed, sh),
-        groups: deriveGroups(sh),
+        tag: this.schemaVersion === 3
+          ? computeTagV3(this.tagSeed, sh)
+          : computeTag(this.tagSeed, sh),
+        groups: this.schemaVersion === 3 ? deriveGroupsV3(sh) : deriveGroups(sh),
       }));
 
       interface IndexResult {
@@ -1442,7 +1550,7 @@ export class OnionPirWebClient {
       // whale alike, per the INDEX item-count symmetry invariant).
       // `pbcGroup` selects the per-group INDEX tree; `bin` is the leaf
       // index within that group's tree.
-      const allBinsChecked: Map<number, { hash: Uint8Array; pbcGroup: number; bin: number }[]> = new Map();
+      const allBinsChecked: Map<number, OnionMerkleLeaf[]> = new Map();
       let totalIndexRounds = 0;
 
       // PBC place all addresses into groups (same logic as DPF-PIR)
@@ -1474,7 +1582,9 @@ export class OnionPirWebClient {
             let bin: number;
             if (addrIdx !== undefined) {
               const key = deriveCuckooKeyGeneric(this.indexMasterSeed, g, h);
-              bin = cuckooHash(scriptHashes[addrIdx], key, this.indexBins);
+              bin = this.schemaVersion === 3
+                ? cuckooHashV3(scriptHashes[addrIdx], key, this.indexBins)
+                : cuckooHash(scriptHashes[addrIdx], key, this.indexBins);
             } else {
               bin = Number(this.rng.nextU64() % BigInt(this.indexBins));
             }
@@ -1522,7 +1632,7 @@ export class OnionPirWebClient {
         const totalDecrypts = round.length * INDEX_CUCKOO_NUM_HASHES;
         for (const [addrIdx, group] of round) {
           // Track ALL bins probed for this address as per-group leaves.
-          const binsForAddr: { hash: Uint8Array; pbcGroup: number; bin: number }[] = [];
+          const binsForAddr: OnionMerkleLeaf[] = [];
           let foundMatch = false;
           // Post-port (commit 7): query `paramsInfo()` once per
           // round; we need polyDegree + entrySize to unpack the
@@ -1545,20 +1655,24 @@ export class OnionPirWebClient {
               );
             }
             decrypted++;
-            // Hash the full unpacked bin (entry_size bytes). The
-            // legacy `PACKED_ENTRY_SIZE = 3840` slice would overshoot
-            // the new 3328-byte bin and read past the end; bound the
-            // slice by the actual unpack length.
-            const hashLen = Math.min(entryBytes.length, PACKED_ENTRY_SIZE);
-            const binHash = sha256(entryBytes.slice(0, hashLen));
+            // The Merkle leaf covers the full unpacked bin. A DB V3 bin is
+            // `slots || path`: its leaf binds the bin's position and covers
+            // the slots only.
+            const slots = entryBytes.subarray(0, this.binPayloadLength(entryBytes.length));
+            const path = entryBytes.slice(slots.length);
+            const binHash = path.length > 0 ? indexLeafHash(group, bin, slots) : sha256(entryBytes);
             // Per-group OnionPIR Merkle leaf key: `group` selects the
             // per-group INDEX tree, `bin` is the leaf index within it.
-            binsForAddr.push({ hash: binHash, pbcGroup: group, bin });
+            binsForAddr.push(
+              path.length > 0
+                ? { hash: binHash, pbcGroup: group, bin, path }
+                : { hash: binHash, pbcGroup: group, bin },
+            );
 
             // Only capture the first match; later iterations still decrypt
             // and track their bin but don't overwrite the matched-bin record.
             if (!foundMatch) {
-              const found = findEntryInOnionPirIndexResult(entryBytes, addrInfos[addrIdx].tag, this.indexSlotsPerBin, this.indexSlotSize);
+              const found = findEntryInOnionPirIndexResult(slots, addrInfos[addrIdx].tag, this.indexSlotsPerBin, this.indexSlotSize);
               if (found) {
                 indexResults[addrIdx] = found;
                 indexBinHashes[addrIdx] = binHash;
@@ -1587,6 +1701,9 @@ export class OnionPirWebClient {
         }
       }
 
+      // Bytes of a packed entry that hold data (a DB V3 entry ends in its
+      // Merkle path).
+      const chunkEntrySize = this.binPayloadLength(wasm.paramsInfo(this.chunkBins).entrySize);
       const foundCount = indexResults.filter(r => r !== null).length;
       this.log(`Level 1 complete: ${foundCount}/${N} found in ${totalIndexRounds} rounds`);
 
@@ -1627,7 +1744,7 @@ export class OnionPirWebClient {
             !Number.isSafeInteger(ir.entryId) || !Number.isSafeInteger(ir.numEntries) ||
             ir.entryId < 0 || ir.numEntries < 0 || end > this.totalPacked ||
             !Number.isSafeInteger(ir.byteOffset) || ir.byteOffset < 0 ||
-            ir.byteOffset >= PACKED_ENTRY_SIZE
+            ir.byteOffset >= chunkEntrySize
           ) {
             throw new Error(`OnionPIR INDEX result ${i} describes an invalid CHUNK range`);
           }
@@ -1656,7 +1773,7 @@ export class OnionPirWebClient {
       // entry_id → per-group OnionPIR Merkle DATA leaf. `pbcGroup`
       // selects the per-group DATA tree; `bin` is the leaf index within
       // it. Mirrors the Rust `data_merkle: HashMap<u32,(Hash256,usize,u32)>`.
-      const dataMerkle = new Map<number, { hash: Uint8Array; pbcGroup: number; bin: number }>();
+      const dataMerkle = new Map<number, OnionMerkleLeaf>();
       let chunkRoundsCount = 0;
 
       // CHUNK Round-Presence Symmetry (CLAUDE.md / docs/VERIFICATION_OVERVIEW.md
@@ -1782,16 +1899,21 @@ export class OnionPirWebClient {
                 `N=${chunkWasmParams.polyDegree} es=${chunkWasmParams.entrySize})`
               );
             }
-            const hashLen = Math.min(entryBytes.length, PACKED_ENTRY_SIZE);
-            decryptedEntries.set(qi.entryId, entryBytes.slice(0, hashLen));
+            // A DB V3 entry is `packed data || path`.
+            const packed = entryBytes.subarray(0, this.binPayloadLength(entryBytes.length));
+            const path = entryBytes.slice(packed.length);
+            decryptedEntries.set(qi.entryId, packed);
             // Per-group OnionPIR Merkle DATA leaf — `qi.group` selects
             // the per-group DATA tree, `qi.bin` is the leaf index. The
             // leaf hash is OnionPIR's no-prefix SHA256(decrypted_bin).
-            dataMerkle.set(qi.entryId, {
-              hash: sha256(entryBytes.slice(0, hashLen)),
-              pbcGroup: qi.group,
-              bin: qi.bin,
-            });
+            // DB V3 has one CHUNK tree over the packed entries, whose leaf
+            // binds `entry_id`.
+            dataMerkle.set(
+              qi.entryId,
+              path.length > 0
+                ? { hash: entryLeafHash(qi.entryId, packed), pbcGroup: 0, bin: qi.entryId, path }
+                : { hash: sha256(entryBytes), pbcGroup: qi.group, bin: qi.bin },
+            );
             chunkDecrypted++;
             progress('Level 2', `Chunk round ${ri + 1}/${chunkRounds.length}: decrypted ${chunkDecrypted}/${queryInfos.length}...`);
             await yieldToMain();
@@ -1818,10 +1940,8 @@ export class OnionPirWebClient {
       // with UTXO count (an admitted, documented leak); CHUNK-Merkle
       // round-presence is kept by `verifySubTree`'s ≥1 all-dummy DATA
       // sibling pass, not by padding.
-      const collectOwnedDataLeaves = (
-        qi: number,
-      ): { hash: Uint8Array; pbcGroup: number; bin: number }[] => {
-        const leaves: { hash: Uint8Array; pbcGroup: number; bin: number }[] = [];
+      const collectOwnedDataLeaves = (qi: number): OnionMerkleLeaf[] => {
+        const leaves: OnionMerkleLeaf[] = [];
         for (const eid of chunkOwnedPerQuery[qi]) {
           const leaf = dataMerkle.get(eid);
           if (leaf) leaves.push(leaf);
@@ -1957,7 +2077,7 @@ export class OnionPirWebClient {
       ...this.getOnionPirMerkleForDb(dbId)!,
       super_root: this.getMerkleRootHexForDb(dbId)!,
     };
-    type Leaf = { pbcGroup: number; bin: number; hash: Uint8Array; resultIdx: number };
+    type Leaf = OnionMerkleLeaf & { resultIdx: number };
     const indexLeaves: Leaf[] = [];
     const dataLeaves: Leaf[] = [];
     results.forEach((result, resultIdx) => {
@@ -1969,8 +2089,14 @@ export class OnionPirWebClient {
     });
     if (indexLeaves.length + dataLeaves.length === 0) return;
 
-    const indexVerdicts = await this.verifySubTree('index', info, indexLeaves, dbId, fhe, progress);
-    const dataVerdicts = await this.verifySubTree('data', info, dataLeaves, dbId, fhe, progress);
+    // DB V3 leaves carry their siblings: no sibling round, no FHE.
+    const inBin = !!info.in_bin_levels;
+    const indexVerdicts = inBin
+      ? await this.verifyInBin('index', info, indexLeaves, dbId)
+      : await this.verifySubTree('index', info, indexLeaves, dbId, fhe, progress);
+    const dataVerdicts = inBin
+      ? await this.verifyInBin('data', info, dataLeaves, dbId)
+      : await this.verifySubTree('data', info, dataLeaves, dbId, fhe, progress);
 
     // A result passes iff it has leaves and ALL of them verified.
     const ok = results.map((result) => (result?.indexBinLeaves?.length ?? 0) > 0);
@@ -2000,13 +2126,76 @@ export class OnionPirWebClient {
     );
   }
 
-  /** Fetch the consolidated tree-top blob for `dbId` and check it against
-   * `info.super_root`; `null` when it does not match. */
+  /** Bytes of a decrypted bin of `binLength` bytes that hold slots or packed
+   * data: all of it in DB V2, all but the trailing Merkle path in DB V3. */
+  private binPayloadLength(binLength: number): number {
+    if (this.schemaVersion !== 3) return binLength;
+    const payload = payloadBytes(binLength);
+    if (payload === null) {
+      throw new Error(`a ${binLength}-byte Onion bin has no room for the DB V3 Merkle path`);
+    }
+    return payload;
+  }
+
+  /**
+   * Verify DB V3 leaves of one kind against this connection's tree-tops:
+   * no sibling round. Mirrors the Rust `onion_merkle::verify_in_bin`.
+   *
+   * A leaf verifies iff its in-bin path leads from its hash to the level-8
+   * node of its tree at `bin >> 8`. A coordinate probed more than once
+   * verifies iff every probe does; two probes with different leaf hashes
+   * are an error, as in `verifySubTree`.
+   *
+   * Returns map: `"<pbcGroup>:<bin>"` → verified boolean.
+   */
+  private async verifyInBin(
+    treeName: 'index' | 'data',
+    info: OnionPirMerkleInfoJson,
+    leaves: OnionMerkleLeaf[],
+    dbId: number,
+  ): Promise<Map<string, boolean>> {
+    const hashes = new Map<string, Uint8Array>();
+    for (const lf of leaves) {
+      const key = `${lf.pbcGroup}:${lf.bin}`;
+      const previous = hashes.get(key);
+      if (previous && !bytesEqual(previous, lf.hash)) {
+        throw new Error(`OnionPIR conflicting hashes for ${treeName} Merkle leaf ${key}`);
+      }
+      hashes.set(key, lf.hash);
+    }
+    // Both kinds share the blob: the second call is served from the cache.
+    const allTops = await this.fetchTreeTops(dbId, 'index', info);
+    const trees = treeName === 'index' ? info.index.k : info.data.k;
+    const firstTree = treeName === 'index' ? 0 : info.index.k;
+    const out = new Map<string, boolean>();
+    for (const lf of leaves) {
+      const key = `${lf.pbcGroup}:${lf.bin}`;
+      const top = lf.pbcGroup < trees ? allTops?.[firstTree + lf.pbcGroup] : undefined;
+      const ok = !!top && !!lf.path && verifyPath(lf.hash, lf.bin, lf.path, top.levels[0]);
+      if (!ok) {
+        this.log(
+          `[PIR-AUDIT] OnionPIR Merkle ${treeName} tree ${lf.pbcGroup} leaf ${lf.bin}: ` +
+          'in-bin path does not lead to the tree-top',
+          'error',
+        );
+      }
+      out.set(key, (out.get(key) ?? true) && ok);
+    }
+    return out;
+  }
+
+  /** The tree-tops of `dbId` checked against `info.super_root`: this
+   * connection's cached copy, else a fetch of the consolidated blob that is
+   * cached once it matches; `null` when it does not match. Mirrors the Rust
+   * `bound_tree_tops`. */
   private async fetchTreeTops(
     dbId: number,
     treeName: 'index' | 'data',
     info: OnionPirMerkleInfoJson,
   ): Promise<OnionTreeTopCache[] | null> {
+    const infoKey = JSON.stringify(info);
+    const cached = this.treeTops.get(dbId);
+    if (cached?.info === infoKey) return cached.tops;
     const payloadLen = dbId !== 0 ? 2 : 1;
     const request = new Uint8Array(4 + payloadLen);
     new DataView(request.buffer).setUint32(0, payloadLen, true);
@@ -2030,7 +2219,9 @@ export class OnionPirWebClient {
       `[PIR-AUDIT] OnionPIR Merkle ${treeName} tree-top: ${allTops.length} ` +
       `trees parsed (arity=${info.arity})`,
     );
-    return checkTreeTopAnchor(info, blob, allTops, (m) => this.log(m, 'error')) ? allTops : null;
+    if (!checkTreeTopAnchor(info, blob, allTops, (m) => this.log(m, 'error'))) return null;
+    this.treeTops.set(dbId, { info: infoKey, tops: allTops });
+    return allTops;
   }
 
   /**
@@ -2038,8 +2229,8 @@ export class OnionPirWebClient {
    * sub-tree (INDEX or DATA). Mirrors the Rust
    * `onion_merkle::verify_sub_tree`.
    *
-   * Per-group walk: fetch + anchor-check the consolidated 155-tree
-   * tree-top blob, then for each "pass" issue one K-padded FHE sibling
+   * Per-group walk: take the anchor-checked 155-tree tree-tops (fetched
+   * once per connection), then for each "pass" issue one K-padded FHE sibling
    * round (one query per PBC group — real row for a group with a leaf,
    * random-row dummy for the rest), fold the decrypted sibling row into
    * the leaf's running hash, and walk the cached per-group tree-top to
@@ -2075,7 +2266,6 @@ export class OnionPirWebClient {
     const sibResp = treeName === 'index'
       ? RESP_ONIONPIR_MERKLE_INDEX_SIBLING : RESP_ONIONPIR_MERKLE_DATA_SIBLING;
 
-    progress('Merkle', `Fetching ${treeName} tree-top blob...`);
     const allTops = await this.fetchTreeTops(dbId, treeName, info);
     if (!allTops) {
       for (const lf of leaves) out.set(`${lf.pbcGroup}:${lf.bin}`, false);
