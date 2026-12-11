@@ -10,11 +10,11 @@ import { parseAddress, type ParsedAddress } from '@/lib/address';
 // vanity P2WPKH) were all whales or unspendable by today's UTXO
 // counts and demoed the same "found" case three different ways.
 const EXAMPLES: { label: string; address: string }[] = [
-  // Recipient of the very first BTC transaction (Satoshi → Hal
-  // Finney, Jan 12 2009, block 170). ~4 UTXOs of tribute sends.
-  { label: 'Hal Finney (P2PKH)', address: '1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3' },
   // The 10,000-BTC pizza recipient (Laszlo → Jeremy Sturdivant,
-  // May 22 2010). Original 10k spent long ago; ~13 tribute UTXOs.
+  // May 22 2010). Original 10k spent long ago; 81 tribute UTXOs above
+  // the dust threshold at height 976,083. (Hal Finney's
+  // 1Q2TWHE3… was the P2PKH example until its last two UTXOs were
+  // spent: it is empty in the 976,083 snapshot.)
   { label: 'Pizza Day (P2PKH)', address: '17SkEw2md5avVNyYgj6RiXuQKNwkXaxFyQ' },
   // Bitcoin.org's P2SH-wrapped donation address.
   { label: 'Bitcoin.org (P2SH)', address: '3E8ociqZa9mZUSwGdSmAEMAoAxBK3FNDcd' },
