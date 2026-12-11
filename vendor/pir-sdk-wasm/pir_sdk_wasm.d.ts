@@ -1,5 +1,40 @@
 /* tslint:disable */
 /* eslint-disable */
+/**
+ * The `ReadableStreamType` enum.
+ *
+ * *This API requires the following crate features to be activated: `ReadableStreamType`*
+ */
+
+type ReadableStreamType = "bytes";
+
+export class IntoUnderlyingByteSource {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    cancel(): void;
+    pull(controller: ReadableByteStreamController): Promise<any>;
+    start(controller: ReadableByteStreamController): void;
+    readonly autoAllocateChunkSize: number;
+    readonly type: ReadableStreamType;
+}
+
+export class IntoUnderlyingSink {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    abort(reason: any): Promise<any>;
+    close(): Promise<any>;
+    write(chunk: any): Promise<any>;
+}
+
+export class IntoUnderlyingSource {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    cancel(): void;
+    pull(controller: ReadableStreamDefaultController): Promise<any>;
+}
 
 /**
  * PRP backend constant for `FastPRP`. Requires the `fastprp` cargo
@@ -8,10 +43,20 @@
 export function PRP_FASTPRP(): number;
 
 /**
+ * Post-quantum AES-256 PRP backend constant for `FastPRP`.
+ */
+export function PRP_FASTPRP_256(): number;
+
+/**
  * PRP backend constant for the reference `HMR12` implementation.
  * Always available.
  */
 export function PRP_HMR12(): number;
+
+/**
+ * Post-quantum AES-256 PRP backend constant for `HMR12`.
+ */
+export function PRP_HMR12_256(): number;
 
 /**
  * JS-visible result of a `WasmDpfClient.announce()` (or
@@ -327,6 +372,13 @@ export class WasmAttestVerification {
      */
     readonly nonceHex: string;
     /**
+     * ML-KEM-768 encapsulation key of the server's hybrid channel: 1184
+     * bytes on the result of `attestV3`, `undefined` on a classical
+     * attestation. Pass it to `upgradeToSecureChannelV2` next to
+     * [`Self::server_static_pub`].
+     */
+    readonly serverStaticKemEk: Uint8Array | undefined;
+    /**
      * X25519 public key the server uses for the encrypted channel.
      * Returns the raw 32 bytes — pass directly to
      * [`WasmDpfClient::upgrade_to_secure_channel`]. All-zero if the
@@ -527,6 +579,21 @@ export class WasmDpfClient {
      */
     attest(server_index: number): Promise<WasmAttestVerification>;
     /**
+     * Hybrid counterpart of [`Self::attest`]: sends `REQ_ATTEST_V3`, whose
+     * REPORT_DATA also binds the server's ML-KEM-768 key. The nonce commits
+     * to both ephemeral keys (X25519 and ML-KEM-768) of the coming
+     * `upgradeToSecureChannelV2`; their secrets stay in WASM.
+     *
+     * The result is the handle `attest` returns, with `serverStaticKemEk`
+     * set, so the same report checks apply.
+     *
+     * Resolves to `undefined` when the server answers with an error frame:
+     * it has no hybrid channel. `attest` and `upgradeToSecureChannel` still
+     * work on the same connection. An attestation of either kind replaces
+     * the previous one for that server.
+     */
+    attestV3(server_index: number): Promise<WasmAttestVerification | undefined>;
+    /**
      * Uninstall the currently-registered metrics recorder. Subsequent
      * events are silenced on this client — any previously-shared
      * [`WasmAtomicMetrics`] handle held by JS continues to reflect
@@ -542,6 +609,11 @@ export class WasmDpfClient {
      * Rejects on malformed URL, CORS violation, or server refusal.
      */
     connect(): Promise<void>;
+    /**
+     * Connect both DPF legs through Iroh's public relay preset. Tickets are
+     * used only for this session and are not retained by the transport.
+     */
+    connectIroh(ticket0: string, ticket1: string): Promise<void>;
     /**
      * Close both WebSocket connections. After this the client returns
      * `isConnected === false` and `connect` must be called before the
@@ -617,7 +689,7 @@ export class WasmDpfClient {
      * (not found) or a `QueryResult` JSON object (see
      * `WasmQueryResult.toJson()` for the shape).
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
     /**
      * Query with inspector state: like `queryBatch`, verified the same way,
      * but every slot is a non-null [`WasmQueryResult`] carrying the bins
@@ -629,7 +701,7 @@ export class WasmDpfClient {
      * CHUNK groups), including when most queries are not-found — the
      * wire-level batch is unchanged.
      */
-    queryBatchVerified(script_hashes: Uint8Array, db_id: number): Promise<any>;
+    queryBatchVerified(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
     /**
      * Install a [`WasmAtomicMetrics`] recorder. All subsequent
      * connect / disconnect / byte / query-lifecycle events are
@@ -663,7 +735,7 @@ export class WasmDpfClient {
      *   A height is rejected before anything is sent (a delta chain only
      *   carries changes and needs the previous results to apply them to)
      */
-    sync(script_hashes: Uint8Array, last_height?: number | null): Promise<WasmSyncResult>;
+    sync(script_hashes: Uint8Array, last_height?: number | null, schema_version?: number | null): Promise<WasmSyncResult>;
     /**
      * Run an end-to-end sync, firing progress events to the given JS
      * callback for every step transition.
@@ -677,7 +749,7 @@ export class WasmDpfClient {
      * Callback exceptions are swallowed — a broken progress sink must
      * not take the sync down.
      */
-    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function): Promise<WasmSyncResult>;
+    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function, schema_version?: number | null): Promise<WasmSyncResult>;
     /**
      * Wrap both server connections with the encrypted-channel
      * transport.
@@ -701,6 +773,20 @@ export class WasmDpfClient {
      * connections are dropped — call [`Self::connect`] to re-establish.
      */
     upgradeToSecureChannel(server_static_pub_0: Uint8Array, server_static_pub_1: Uint8Array): Promise<void>;
+    /**
+     * Wrap both server connections with the hybrid X25519 + ML-KEM-768
+     * encrypted channel (`REQ_HANDSHAKE_V2`): traffic recorded today stays
+     * sealed against an attacker who later breaks X25519.
+     *
+     * Each server's two keys are the `serverStaticPub` (32 bytes) and
+     * `serverStaticKemEk` (1184 bytes) of its verified `attestV3` result.
+     * **`attestV3(0)` and `attestV3(1)` must both have returned a result
+     * first**: the handshake uses the ephemeral keys their nonces committed
+     * to, once.
+     *
+     * On error the connections are dropped; call [`Self::connect`] again.
+     */
+    upgradeToSecureChannelV2(server_static_pub_0: Uint8Array, server_static_kem_ek_0: Uint8Array, server_static_pub_1: Uint8Array, server_static_kem_ek_1: Uint8Array): Promise<void>;
     /**
      * Fetch and verify the attested-builder proof bundle for `dbId`.
      *
@@ -753,11 +839,21 @@ export class WasmHarmonyClient {
      */
     attest(server_index: number): Promise<WasmAttestVerification>;
     /**
+     * Hybrid counterpart of [`Self::attest`] (`REQ_ATTEST_V3`) for the hint
+     * (`serverIndex=0`) or query (`serverIndex=1`) server; `undefined` when
+     * that server has no hybrid channel. See [`WasmDpfClient::attest_v3`].
+     */
+    attestV3(server_index: number): Promise<WasmAttestVerification | undefined>;
+    /**
      * Return the effective 16-byte master key used by the loaded hint state.
      * V2 hint setup replaces the initial client key with a server-assigned
      * value, so browser persistence must read this value after hint download.
      */
     cacheMasterKey(): Uint8Array;
+    /**
+     * Return the effective 32-byte AES-256 master PRP key used when a 256-bit backend is active.
+     */
+    cacheMasterKey256(): Uint8Array;
     /**
      * Return the effective PRP backend selected by V2 hint setup.
      */
@@ -909,7 +1005,7 @@ export class WasmHarmonyClient {
      * Low-level: query a single database by `db_id`. See
      * [`WasmDpfClient::query_batch`].
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
     /**
      * Query with inspector state. See
      * [`WasmDpfClient::query_batch_verified`].
@@ -918,7 +1014,7 @@ export class WasmHarmonyClient {
      * CHUNK groups) — padding lives in the native `HarmonyClient` query
      * path that this wrapper delegates to.
      */
-    queryBatchVerified(script_hashes: Uint8Array, db_id: number): Promise<any>;
+    queryBatchVerified(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
     /**
      * Serialise the currently-loaded hint state to a self-describing
      * binary blob. Returns a fresh `Uint8Array`, or `null` if no hints
@@ -948,6 +1044,10 @@ export class WasmHarmonyClient {
      */
     setMasterKey(key: Uint8Array): void;
     /**
+     * Override the 32-byte AES-256 master PRP key for `PRP_HMR12_256` / `PRP_FASTPRP_256`.
+     */
+    setMasterKey256(key: Uint8Array): void;
+    /**
      * Install a [`WasmAtomicMetrics`] recorder.
      *
      * See [`WasmDpfClient::set_metrics_recorder`] for the full
@@ -974,14 +1074,14 @@ export class WasmHarmonyClient {
      * semantics — the wire path differs but the JS-facing shape is
      * identical.
      */
-    sync(script_hashes: Uint8Array, last_height?: number | null): Promise<WasmSyncResult>;
+    sync(script_hashes: Uint8Array, last_height?: number | null, schema_version?: number | null): Promise<WasmSyncResult>;
     /**
      * Run an end-to-end sync, firing progress events to the given JS
      * callback for every step transition. See
      * [`WasmDpfClient::sync_with_progress`] for the full argument +
      * event-shape contract.
      */
-    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function): Promise<WasmSyncResult>;
+    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function, schema_version?: number | null): Promise<WasmSyncResult>;
     /**
      * Wrap both server connections (hint + query) with the encrypted
      * channel transport. See [`WasmDpfClient::upgrade_to_secure_channel`]
@@ -989,6 +1089,13 @@ export class WasmHarmonyClient {
      * `(hint, query)`.
      */
     upgradeToSecureChannel(hint_server_static_pub: Uint8Array, query_server_static_pub: Uint8Array): Promise<void>;
+    /**
+     * Wrap both server connections (hint + query) with the hybrid X25519 +
+     * ML-KEM-768 encrypted channel. See
+     * [`WasmDpfClient::upgrade_to_secure_channel_v2`]; arguments are
+     * `(hint, query)`.
+     */
+    upgradeToSecureChannelV2(hint_server_static_pub: Uint8Array, hint_server_static_kem_ek: Uint8Array, query_server_static_pub: Uint8Array, query_server_static_kem_ek: Uint8Array): Promise<void>;
     /**
      * Fetch and verify the attested-builder proof bundle for `dbId`.
      *
@@ -1028,6 +1135,12 @@ export class WasmOramClient {
      * bound-attestation flow.
      */
     attest(): Promise<WasmAttestVerification>;
+    /**
+     * Hybrid counterpart of [`Self::attest`] (`REQ_ATTEST_V3`); `undefined`
+     * when the server has no hybrid channel. See
+     * [`WasmDpfClient::attest_v3`].
+     */
+    attestV3(): Promise<WasmAttestVerification | undefined>;
     /**
      * Uninstall the currently-registered metrics recorder.
      */
@@ -1074,7 +1187,7 @@ export class WasmOramClient {
      * (not found) or the same `QueryResult` JSON object returned by the
      * DPF/Harmony wrappers.
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
     /**
      * Low-level ORAM batch query padded to `paddedSlots`.
      *
@@ -1083,7 +1196,7 @@ export class WasmOramClient {
      * TEE spends the same INDEX schedule without treating padding as keys.
      * The returned JSON array contains only the real input results.
      */
-    queryBatchPadded(script_hashes: Uint8Array, db_id: number, padded_slots: number): Promise<any>;
+    queryBatchPadded(script_hashes: Uint8Array, db_id: number, padded_slots: number, schema_version?: number | null): Promise<any>;
     /**
      * Install a [`WasmAtomicMetrics`] recorder.
      */
@@ -1096,6 +1209,13 @@ export class WasmOramClient {
      * ephemeral key is bound into the SEV-SNP report nonce.
      */
     upgradeToSecureChannel(server_static_pub: Uint8Array): Promise<void>;
+    /**
+     * Wrap the connection with the hybrid X25519 + ML-KEM-768 encrypted
+     * channel. `attestV3()` must have returned a result first; pass its
+     * `serverStaticPub` and `serverStaticKemEk`. See
+     * [`WasmDpfClient::upgrade_to_secure_channel_v2`].
+     */
+    upgradeToSecureChannelV2(server_static_pub: Uint8Array, server_static_kem_ek: Uint8Array): Promise<void>;
     /**
      * Fetch and verify the attested-builder proof bundle for `dbId`.
      *
@@ -1289,6 +1409,33 @@ export class WasmStandaloneSecureChannelV1 {
 }
 
 /**
+ * Same-socket 1-RTT hybrid X25519 + ML-KEM-768 channel bridge for browser
+ * clients.
+ */
+export class WasmStandaloneSecureChannelV2 {
+    free(): void;
+    [Symbol.dispose](): void;
+    attestRequest(): Uint8Array;
+    completeHandshake(response_frame: Uint8Array): void;
+    handshakeRequest(server_static_pub: Uint8Array, server_static_kem_ek: Uint8Array): Uint8Array;
+    constructor();
+    openFrame(frame: Uint8Array): Uint8Array;
+    sealFrame(frame: Uint8Array): Uint8Array;
+    /**
+     * Verify a same-socket `RESP_ATTEST_V3` with the nonce bound to our
+     * hidden X25519 and ML-KEM-768 ephemeral keys. The handle is the one the
+     * classical bridge returns, so the AMD chain, binary-pin and policy
+     * checks apply unchanged; its `serverStaticKemEk` is the second key
+     * [`Self::handshake_request`] takes.
+     *
+     * `undefined` when the server answered with an error frame: it has no
+     * hybrid channel, and a [`WasmStandaloneSecureChannelV1`] can run on the
+     * same socket instead.
+     */
+    verifyAttestation(response_frame: Uint8Array): WasmAttestVerification | undefined;
+}
+
+/**
  * WASM wrapper for SyncPlan.
  */
 export class WasmSyncPlan {
@@ -1411,11 +1558,13 @@ export function bucketMerkleSha256(data: Uint8Array): Uint8Array;
  * # Arguments
  * * `catalog` - Database catalog from server
  * * `last_synced_height` - Last synced height (0 or undefined for fresh sync)
+ * * `schema_version` - DB schema of the script keys: 2 (HASH160, the
+ *   default) or 3 (SHA-256). A plan never crosses schemas.
  *
  * # Returns
  * A WasmSyncPlan with steps to execute.
  */
-export function computeSyncPlan(catalog: WasmDatabaseCatalog, last_synced_height?: number | null): WasmSyncPlan;
+export function computeSyncPlan(catalog: WasmDatabaseCatalog, last_synced_height?: number | null, schema_version?: number | null): WasmSyncPlan;
 
 /**
  * Compute fingerprint tag. Returns 8 bytes (LE).
@@ -1647,7 +1796,9 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly PRP_FASTPRP: () => number;
+    readonly PRP_FASTPRP_256: () => number;
     readonly PRP_HMR12: () => number;
+    readonly PRP_HMR12_256: () => number;
     readonly __wbg_wasmannounceverification_free: (a: number, b: number) => void;
     readonly __wbg_wasmatomicmetrics_free: (a: number, b: number) => void;
     readonly __wbg_wasmattestverification_free: (a: number, b: number) => void;
@@ -1660,12 +1811,13 @@ export interface InitOutput {
     readonly __wbg_wasmpolicyrequirements_free: (a: number, b: number) => void;
     readonly __wbg_wasmqueryresult_free: (a: number, b: number) => void;
     readonly __wbg_wasmstandalonesecurechannelv1_free: (a: number, b: number) => void;
+    readonly __wbg_wasmstandalonesecurechannelv2_free: (a: number, b: number) => void;
     readonly __wbg_wasmsyncplan_free: (a: number, b: number) => void;
     readonly __wbg_wasmsyncresult_free: (a: number, b: number) => void;
     readonly bucketMerkleLeafHash: (a: number, b: number, c: number) => [number, number];
     readonly bucketMerkleParentN: (a: number, b: number) => [number, number];
     readonly bucketMerkleSha256: (a: number, b: number) => [number, number];
-    readonly computeSyncPlan: (a: number, b: number) => [number, number, number];
+    readonly computeSyncPlan: (a: number, b: number, c: number) => [number, number, number];
     readonly computeTag: (a: number, b: number, c: number, d: number) => [number, number];
     readonly cuckooHash: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cuckooHashInt: (a: number, b: number, c: number, d: number) => number;
@@ -1712,6 +1864,7 @@ export interface InitOutput {
     readonly wasmattestverification_launchMeasurementHex: (a: number) => [number, number];
     readonly wasmattestverification_manifestRootsHex: (a: number) => any;
     readonly wasmattestverification_nonceHex: (a: number) => [number, number];
+    readonly wasmattestverification_serverStaticKemEk: (a: number) => any;
     readonly wasmattestverification_serverStaticPub: (a: number) => any;
     readonly wasmattestverification_serverStaticPubHex: (a: number) => [number, number];
     readonly wasmattestverification_sevSnpReport: (a: number) => any;
@@ -1749,8 +1902,10 @@ export interface InitOutput {
     readonly wasmdatabaseproof_toJson: (a: number) => any;
     readonly wasmdpfclient_announce: (a: number, b: number) => any;
     readonly wasmdpfclient_attest: (a: number, b: number) => any;
+    readonly wasmdpfclient_attestV3: (a: number, b: number) => any;
     readonly wasmdpfclient_clearMetricsRecorder: (a: number) => void;
     readonly wasmdpfclient_connect: (a: number) => any;
+    readonly wasmdpfclient_connectIroh: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly wasmdpfclient_disconnect: (a: number) => any;
     readonly wasmdpfclient_enableCredits: (a: number, b: number, c: any) => any;
     readonly wasmdpfclient_fetchCatalog: (a: number) => any;
@@ -1761,16 +1916,19 @@ export interface InitOutput {
     readonly wasmdpfclient_preflightDatabase: (a: number, b: number) => any;
     readonly wasmdpfclient_presentApiKey: (a: number, b: number, c: number, d: number) => any;
     readonly wasmdpfclient_presentCredits: (a: number, b: number, c: number, d: number, e: number) => any;
-    readonly wasmdpfclient_queryBatch: (a: number, b: any, c: number) => any;
-    readonly wasmdpfclient_queryBatchVerified: (a: number, b: any, c: number) => any;
+    readonly wasmdpfclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmdpfclient_queryBatchVerified: (a: number, b: any, c: number, d: number) => any;
     readonly wasmdpfclient_setMetricsRecorder: (a: number, b: number) => void;
-    readonly wasmdpfclient_sync: (a: number, b: any, c: number) => any;
-    readonly wasmdpfclient_syncWithProgress: (a: number, b: any, c: number, d: any) => any;
+    readonly wasmdpfclient_sync: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmdpfclient_syncWithProgress: (a: number, b: any, c: number, d: any, e: number) => any;
     readonly wasmdpfclient_upgradeToSecureChannel: (a: number, b: number, c: number, d: number, e: number) => any;
+    readonly wasmdpfclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => any;
     readonly wasmdpfclient_verifyDatabaseProof: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
     readonly wasmharmonyclient_announce: (a: number, b: number) => any;
     readonly wasmharmonyclient_attest: (a: number, b: number) => any;
+    readonly wasmharmonyclient_attestV3: (a: number, b: number) => any;
     readonly wasmharmonyclient_cacheMasterKey: (a: number) => any;
+    readonly wasmharmonyclient_cacheMasterKey256: (a: number) => any;
     readonly wasmharmonyclient_cachePrpBackend: (a: number) => number;
     readonly wasmharmonyclient_clearMetricsRecorder: (a: number) => void;
     readonly wasmharmonyclient_connect: (a: number) => any;
@@ -1792,19 +1950,22 @@ export interface InitOutput {
     readonly wasmharmonyclient_preflightDatabase: (a: number, b: number) => any;
     readonly wasmharmonyclient_presentApiKey: (a: number, b: number, c: number, d: number) => any;
     readonly wasmharmonyclient_presentCredits: (a: number, b: number, c: number, d: number, e: number) => any;
-    readonly wasmharmonyclient_queryBatch: (a: number, b: any, c: number) => any;
-    readonly wasmharmonyclient_queryBatchVerified: (a: number, b: any, c: number) => any;
+    readonly wasmharmonyclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmharmonyclient_queryBatchVerified: (a: number, b: any, c: number, d: number) => any;
     readonly wasmharmonyclient_saveHints: (a: number) => [number, number, number];
     readonly wasmharmonyclient_setDbId: (a: number, b: number) => void;
     readonly wasmharmonyclient_setMasterKey: (a: number, b: number, c: number) => [number, number];
+    readonly wasmharmonyclient_setMasterKey256: (a: number, b: number, c: number) => [number, number];
     readonly wasmharmonyclient_setMetricsRecorder: (a: number, b: number) => void;
     readonly wasmharmonyclient_setPrpBackend: (a: number, b: number) => [number, number];
-    readonly wasmharmonyclient_sync: (a: number, b: any, c: number) => any;
-    readonly wasmharmonyclient_syncWithProgress: (a: number, b: any, c: number, d: any) => any;
+    readonly wasmharmonyclient_sync: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmharmonyclient_syncWithProgress: (a: number, b: any, c: number, d: any, e: number) => any;
     readonly wasmharmonyclient_upgradeToSecureChannel: (a: number, b: number, c: number, d: number, e: number) => any;
+    readonly wasmharmonyclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => any;
     readonly wasmharmonyclient_verifyDatabaseProof: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
     readonly wasmoramclient_announce: (a: number) => any;
     readonly wasmoramclient_attest: (a: number) => any;
+    readonly wasmoramclient_attestV3: (a: number) => any;
     readonly wasmoramclient_clearMetricsRecorder: (a: number) => void;
     readonly wasmoramclient_connect: (a: number) => any;
     readonly wasmoramclient_disconnect: (a: number) => any;
@@ -1815,10 +1976,11 @@ export interface InitOutput {
     readonly wasmoramclient_new: (a: number, b: number) => number;
     readonly wasmoramclient_presentApiKey: (a: number, b: number, c: number) => any;
     readonly wasmoramclient_presentCredits: (a: number, b: number, c: number, d: number) => any;
-    readonly wasmoramclient_queryBatch: (a: number, b: any, c: number) => any;
-    readonly wasmoramclient_queryBatchPadded: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmoramclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmoramclient_queryBatchPadded: (a: number, b: any, c: number, d: number, e: number) => any;
     readonly wasmoramclient_setMetricsRecorder: (a: number, b: number) => void;
     readonly wasmoramclient_upgradeToSecureChannel: (a: number, b: number, c: number) => any;
+    readonly wasmoramclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly wasmoramclient_verifyDatabaseProof: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
     readonly wasmpolicyrequirements_new: () => number;
     readonly wasmpolicyrequirements_setAllowDebug: (a: number, b: number) => void;
@@ -1849,6 +2011,13 @@ export interface InitOutput {
     readonly wasmstandalonesecurechannelv1_openFrame: (a: number, b: number, c: number) => [number, number, number, number];
     readonly wasmstandalonesecurechannelv1_sealFrame: (a: number, b: number, c: number) => [number, number, number, number];
     readonly wasmstandalonesecurechannelv1_verifyAttestation: (a: number, b: number, c: number) => [number, number, number];
+    readonly wasmstandalonesecurechannelv2_attestRequest: (a: number) => [number, number];
+    readonly wasmstandalonesecurechannelv2_completeHandshake: (a: number, b: number, c: number) => [number, number];
+    readonly wasmstandalonesecurechannelv2_handshakeRequest: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly wasmstandalonesecurechannelv2_new: () => [number, number, number];
+    readonly wasmstandalonesecurechannelv2_openFrame: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly wasmstandalonesecurechannelv2_sealFrame: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly wasmstandalonesecurechannelv2_verifyAttestation: (a: number, b: number, c: number) => [number, number, number];
     readonly wasmsyncplan_getStep: (a: number, b: number) => any;
     readonly wasmsyncplan_isFreshSync: (a: number) => number;
     readonly wasmsyncplan_stepsCount: (a: number) => number;
@@ -1862,14 +2031,40 @@ export interface InitOutput {
     readonly wasmsyncresult_syncedHeight: (a: number) => number;
     readonly wasmsyncresult_wasFreshSync: (a: number) => number;
     readonly wasmharmonyclient_loadHints: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly wasm_bindgen__closure__destroy__h490263039c0c107c: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__hbb2220217e06b0a4: (a: number, b: number) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h9bbb2438131d711c: (a: number, b: number, c: any) => [number, number];
+    readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
+    readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
+    readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
+    readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
+    readonly intounderlyingbytesource_cancel: (a: number) => void;
+    readonly intounderlyingbytesource_pull: (a: number, b: any) => any;
+    readonly intounderlyingbytesource_start: (a: number, b: any) => void;
+    readonly intounderlyingbytesource_type: (a: number) => number;
+    readonly intounderlyingsink_abort: (a: number, b: any) => any;
+    readonly intounderlyingsink_close: (a: number) => any;
+    readonly intounderlyingsink_write: (a: number, b: any) => any;
+    readonly intounderlyingsource_cancel: (a: number) => void;
+    readonly intounderlyingsource_pull: (a: number, b: any) => any;
+    readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly wasm_bindgen__closure__destroy__h453df02736a790bd: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__hf963a919017e64ab: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__had0219795ceaf493: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h59e68fbb7dc31ae4: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h16f414d9144c85a8: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h31e72bac1b48cbd5: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h857104e50f0317e6: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h759d5c350e6c595f: (a: number, b: number) => void;
+    readonly wasm_bindgen__closure__destroy__h0baaaf517d29d78d: (a: number, b: number) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h0cf6a122f9e45e86: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h1227e1e7bfd44bf9: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_2: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h267ee42ac11d2303_3: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h36a475de1b4f2273: (a: number, b: number) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440_1: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__hb3d3fb2a961454bc: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h9cbd9712b7573ba7: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h4d627d7b95cc2745: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h43ea7397fd5d8c56: (a: number, b: number) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h43b42a0c750bcbc9: (a: number, b: number) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h847b169bacfd18ee: (a: number, b: number) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h693c6af92e96858d: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

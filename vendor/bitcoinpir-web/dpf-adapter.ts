@@ -11,6 +11,7 @@
 
 import { hexToBytes } from './hash.js';
 import {
+  catalogSchemaVersion,
   databaseCatalogFromWasmJson,
   type DatabaseCatalog,
   type DatabaseCatalogEntry,
@@ -39,6 +40,8 @@ export { gateOperatorIdentity, type OperatorIdentity, type ServerAttestation } f
 export interface BatchPirClientConfig {
   server0Url: string;
   server1Url: string;
+  /** Manual, in-memory tickets for an Iroh session through public relays. */
+  irohTickets?: readonly [string, string];
   onConnectionStateChange?: (state: ConnectionState, message?: string) => void;
   onLog?: (msg: string, level: 'info' | 'success' | 'error') => void;
   /** Upgrade both connections to the encrypted channel after attesting
@@ -92,9 +95,10 @@ export class BatchPirClientAdapter {
       if (!isSdkWasmReady() && !(await initSdkWasm())) {
         throw new Error('PIR SDK WASM failed to load');
       }
+      const tickets = this.config.irohTickets;
       const client = new (requireSdkWasm().WasmDpfClient)(
-        this.config.server0Url,
-        this.config.server1Url,
+        tickets ? 'iroh:server0' : this.config.server0Url,
+        tickets ? 'iroh:server1' : this.config.server1Url,
       );
       this.wasmClient = client;
       client.onStateChange((state: string) => {
@@ -103,7 +107,8 @@ export class BatchPirClientAdapter {
           this.setState(state);
         }
       });
-      await client.connect();
+      if (tickets) await client.connectIroh(tickets[0], tickets[1]);
+      else await client.connect();
       if (this.config.useSecureChannel !== false) await this.attestAndUpgrade(client);
 
       const catalog = await client.fetchCatalog();
@@ -157,7 +162,13 @@ export class BatchPirClientAdapter {
     const client = this.wasmClient;
     if (!client || !this.isConnected()) throw new Error('Not connected');
     onProgress?.('Level 1', 'sending batched INDEX queries');
-    const handles = await client.queryBatchVerified(packScriptHashes(scriptHashes), dbId);
+    const db = this.getCatalogEntry(dbId);
+    const packed = db
+      ? packScriptHashes(scriptHashes, catalogSchemaVersion(db))
+      : packScriptHashes(scriptHashes);
+    const handles = db
+      ? await client.queryBatchVerified(packed, dbId, catalogSchemaVersion(db))
+      : await client.queryBatchVerified(packed, dbId);
     onProgress?.('Decode', `translating ${handles.length} results`);
     return handles.map((handle) => {
       try {
@@ -208,6 +219,7 @@ export class BatchPirClientAdapter {
         this.config.onOperatorIdentity?.(idx, checks.operatorIdentity[idx]);
       }
     }
+    if (checks.refusal) throw new Error(checks.refusal);
     if (this.secureChannel) {
       await this.enableCredits(0);
       await this.enableCredits(1);
@@ -240,12 +252,15 @@ export class BatchPirClientAdapter {
   }
 }
 
-/** Pack 20-byte HASH160s into one `Uint8Array(20 * N)`. */
-function packScriptHashes(hashes: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(hashes.length * 20);
+/** Pack schema-discriminated script keys into one contiguous array. */
+function packScriptHashes(hashes: Uint8Array[], schemaVersion: 2 | 3 = 2): Uint8Array {
+  const keyLength = schemaVersion === 3 ? 32 : 20;
+  const out = new Uint8Array(hashes.length * keyLength);
   hashes.forEach((hash, i) => {
-    if (hash.length !== 20) throw new Error(`scriptHash[${i}] must be 20 bytes, got ${hash.length}`);
-    out.set(hash, i * 20);
+    if (hash.length !== keyLength) {
+      throw new Error(`scriptKey[${i}] must be ${keyLength} bytes for schema ${schemaVersion}, got ${hash.length}`);
+    }
+    out.set(hash, i * keyLength);
   });
   return out;
 }

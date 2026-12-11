@@ -127,6 +127,18 @@ export interface ServerAttestPin {
    * otherwise; a TEE host's MEASUREMENT pin changes with every build anyway.
    */
   transitionBinarySha256Hex?: string;
+  /**
+   * Set once the pinned build offers the hybrid X25519 + ML-KEM-768 channel
+   * (`REQ_ATTEST_V3`). The client then refuses the connection unless that
+   * channel is established, and reports a classical-only answer as a pin
+   * mismatch. Without the flag it takes the classical channel from a server
+   * that offers no hybrid one, which is also what an intermediary hiding the
+   * hybrid channel looks like.
+   *
+   * DPF and HarmonyPIR upgrade both of their servers together: set the flag
+   * on both pins, once both servers run such a build.
+   */
+  requireHybridChannel?: boolean;
   /** Human-readable description shown in the badge tooltip. */
   description?: string;
 }
@@ -148,24 +160,26 @@ export function pinAcceptsBinary(
 /**
  * weikeng2.bitcoinpir.org — the Direct ORAM host since 2026-10-02: VPSBG
  * server 26939, an AMD EPYC 7713P (Milan), so its reports chain to the
- * Milan ARK and must meet AMD_MILAN_SEV_SNP_FLOOR. Tier 3 runtime UKI image
- * 415 (r13, source `0ccff370`, kernel 6.17.0-23, built on pir1; 407 was r12
- * from `ce2c26ef`) with no server identity: a fresh channel key every boot, bound by the report. It
- * runs `unified_server --oram-only` (no DPF, HarmonyPIR or OnionPIR tables;
- * the attested root is the tagged ORAM-only root), builds Direct ORAM from
- * hash-checked in-memory inputs, and serves it free on a best-effort lane.
+ * Milan ARK and must meet AMD_MILAN_SEV_SNP_FLOOR. The snapshot-only Tier 3
+ * runtime uses kernel 7.0.0-44, with no server identity: a fresh channel key
+ * every boot, bound by the report. It runs `oram_server` (Direct ORAM only:
+ * the binary links no DPF, HarmonyPIR or OnionPIR engine; the attested root
+ * is the tagged ORAM-only root), which builds Direct ORAM from hash-checked
+ * in-memory inputs at boot (`oram_server build-direct`) and serves it free
+ * on a best-effort lane. It answers the hybrid X25519 + ML-KEM-768 channel
+ * (`REQ_ATTEST_V3`).
  */
 export const PIR2_TIER3_PIN: ServerAttestPin = {
   // MEASUREMENT is the offline sev-snp-measure prediction for this UKI +
-  // pinned OVMF on 4 Milan vCPUs, equal to the chip-signed report after the
-  // switch; binary_sha256 is the stripped unified_server baked into image 415
-  // (r13, source 0ccff370: the baked cloudflared moves to 2026.10.4, #460;
-  // UKI tier3-20261027T073342Z-c8ad20a29378.efi).
+  // pinned OVMF on 4 Milan vCPUs. The runtime binary is `oram_server` of r15,
+  // built on pir1 from main 7685d209 (`--locked --release`, strip
+  // --strip-debug, rustc 1.94.1); the measured startup reconstructs db0 from
+  // the native 976083 inputs. UKI tier3-20261211T121606Z-3f802bbdf051.efi.
   measurementHex:
-    '8dfd1515889dfd003af45ba277e6131b9582f4fc02b060f36bbf23d2e7715f8285c89488a85c24e939578bd8d4261c1f',
+    '893717b5ec01d8c62b8b341a2e2cced7c5ec689c777d5160799025e7aee113f1aaae83177672aef9cdc2ef26baefddcc',
   binarySha256Hex:
-    'eec60270307c9439f97d6d1b57894d52be2df1b0c008c43fccc34e7bfc73c0ac',
-  description: 'weikeng2.bitcoinpir.org (VPSBG server 26939, AMD Milan SEV-SNP, Tier 3 image 415: Direct ORAM only, best-effort free)',
+    '587c86bce164ba67f7b109a151fc3ea4fd3532e98ccd0cab7644f4f12076e926',
+  description: 'weikeng2.bitcoinpir.org (VPSBG server 26939, AMD Milan SEV-SNP, base 976083: Direct ORAM only, best-effort free)',
 };
 
 /**
@@ -179,13 +193,14 @@ export const PIR2_TIER3_PIN: ServerAttestPin = {
  */
 export const PIR2_MACBOOK_PIN: ServerAttestPin = {
   // No measurementHex — no SEV on this host.
-  // unified_server built on the MacBook from the r14 release commit 0f57b114
-  // in a clean worktree, `--locked --release`, macOS arm64, rustc 1.94.1,
-  // without strip. Switched on 2026-11-08 (85 s to Listening); public attest
-  // matches this build. Access policy --require-credits --access
-  // dpf=best-effort:2 --access harmony=best-effort:2 (unchanged).
+  // unified_server of r15, built on the MacBook from main 7685d209 (hybrid
+  // X25519 + ML-KEM-768 channel, `REQ_ATTEST_V3`) in a clean clone,
+  // `--locked --release`, macOS arm64, rustc 1.94.1, without strip. Switched
+  // on 2026-12-11 (83 s to Listening); public attest matches this build.
+  // Access policy --require-credits --access dpf=best-effort:2 --access
+  // harmony=best-effort:2 (unchanged).
   binarySha256Hex:
-    'ee7438c85709dd1cebc7c8082346d85470722b14b0adb2395e0bb21c81f7b1b7',
+    '9db379f1812152ffcd85366b21f138ee19a3a66708b9f0215d958fc266022f96',
   description: 'bitcoin-pir-weikeng-laptop.chenweikeng.com (MacBook, no TEE: DPF server 1 + HarmonyPIR query, DPF and HarmonyPIR best-effort free; operator API keys)',
 };
 
@@ -199,17 +214,13 @@ export const PIR2_MACBOOK_PIN: ServerAttestPin = {
  */
 export const PIR1_PIN: ServerAttestPin = {
   // No measurementHex — Hetzner has no SEV.
-  // unified_server from the r14 pir1-only Flow D build of 0f57b114
-  // (#466: single-pass OnionPIR CHUNK; #467: shared concurrent DPF scans),
-  // `--locked --offline --release` + strip --strip-debug, rustc 1.94.1.
-  // Switched on 2026-11-05; public attest matches this build. Access policy
-  // --require-credits --access dpf=best-effort:2 --access
-  // harmony=best-effort:1:1500000 --access onion=best-effort:1:3000000:
-  // DPF is free while pir1 has room, HarmonyPIR hints are free up to 1.5M
-  // gas per hour, OnionPIR one lookup at a time up to 3M gas per hour.
+  // unified_server from the pir1 Flow D build of 38d2e098 (OnionPIR D2 N=4096
+  // 7680-byte bins, Intel HEXL 1.2.6 statically linked, host-derived NTT
+  // tables, 4-term min-cost shape policy, short-batch validation, PIR1_2026_12
+  // gas calibration), `--locked --release` + strip --strip-debug, rustc 1.94.1.
   binarySha256Hex:
-    '7cf3b8b9caaf8c6a3d44895704c0a8199297184d1a6deb2fd2edcdf50eac978d',
-  description: 'weikeng1.bitcoinpir.org (Hetzner, no SEV, unified_server 0f57b114: DPF best-effort free, HarmonyPIR hints best-effort free up to 1.5M gas/hour, OnionPIR best-effort free up to 3M gas/hour; operator API keys)',
+    '2775380c0f9e337f03a561a7401c65beba930defc1e0c7f12c35605572e678f4',
+  description: 'weikeng1.bitcoinpir.org (Hetzner, no SEV, unified_server 38d2e098 + Intel HEXL 1.2.6: DPF best-effort free, HarmonyPIR hints best-effort free up to 1.5M gas/hour, OnionPIR D2 7680 best-effort free up to 3M gas/hour; operator API keys)',
 };
 
 /**
@@ -285,66 +296,58 @@ export const PRODUCTION_DB_PROOF_PINS: DatabaseProofPin[] = [
   DELTA_940611_948454_DB_PROOF_PIN,
 ];
 
-/** v2 pins for the Hetzner OnionPIR service. Unlike the v1 pins above
- * (retained for DPF/Harmony compatibility), these bind the complete typed
- * Onion query layout and the reviewed re-attestation producer. */
-export const PRODUCTION_ONION_DB_PROOF_V2_PINS: DatabaseProofPin[] = [
-  {
-    dbId: 0,
-    buildKind: 'snapshot',
-    fromHeight: 0,
-    height: 948454,
-    fromBlockHashHex: MAINNET_948454_DB_PROOF_PIN.fromBlockHashHex,
-    blockHashHex: MAINNET_948454_DB_PROOF_PIN.blockHashHex,
-    muhashHex: MAINNET_948454_DB_PROOF_PIN.muhashHex,
-    bucketSuperRootHex: MAINNET_948454_DB_PROOF_PIN.bucketSuperRootHex,
-    onionSuperRootHex: MAINNET_948454_DB_PROOF_PIN.onionSuperRootHex,
-    paramsHashHex: 'a600f33fa0e644aab533a050eabf9c03882aa00f1b293ddf9d7f4bf7c8142563',
-    networkMagicHex: 'f9beb4d9',
-    builderBinarySha256Hex: '1150d6a2d746398d9046e677e1f0d36f4c4ccb3c390265ea8cf14d7c1f23671c',
-    builderGitCommit: 'd49a199e290ccbb05b6481c5ba691cb516aa76bb',
-    onionEntrySize: 3_328,
-    proofVersion: 2,
-    onionTotalPackedEntries: 948_640,
-    onionIndexBinsPerTable: 10_273,
-    onionChunkBinsPerTable: 37_954,
-    onionIndexSlotsPerBin: 221,
-    onionIndexSlotSize: 15,
-    description: 'mainnet_948454 database proof v2 with complete OnionPIR layout binding',
-  },
-  {
-    dbId: 1,
-    buildKind: 'delta',
-    fromHeight: 940611,
-    height: 948454,
-    fromBlockHashHex: DELTA_940611_948454_DB_PROOF_PIN.fromBlockHashHex,
-    fromMuhashHex: DELTA_940611_948454_DB_PROOF_PIN.fromMuhashHex,
-    blockHashHex: DELTA_940611_948454_DB_PROOF_PIN.blockHashHex,
-    muhashHex: DELTA_940611_948454_DB_PROOF_PIN.muhashHex,
-    bucketSuperRootHex: DELTA_940611_948454_DB_PROOF_PIN.bucketSuperRootHex,
-    onionSuperRootHex: DELTA_940611_948454_DB_PROOF_PIN.onionSuperRootHex,
-    paramsHashHex: 'fe6f516696bafaa2226cc1bdc7888c7c69dd263a84817dd0f18cf8027123c45d',
-    networkMagicHex: 'f9beb4d9',
-    builderBinarySha256Hex: '1150d6a2d746398d9046e677e1f0d36f4c4ccb3c390265ea8cf14d7c1f23671c',
-    builderGitCommit: 'd49a199e290ccbb05b6481c5ba691cb516aa76bb',
-    onionEntrySize: 3_328,
-    proofVersion: 2,
-    onionTotalPackedEntries: 116_030,
-    onionIndexBinsPerTable: 965,
-    onionChunkBinsPerTable: 4_792,
-    onionIndexSlotsPerBin: 221,
-    onionIndexSlotSize: 15,
-    description: 'delta_940611_948454 database proof v2 with complete OnionPIR layout binding',
-  },
-];
+/** Native snapshot shared by all production backends. */
+const MAINNET_976083_DB_PROOF_V2_PIN: DatabaseProofPin = {
+  dbId: 0,
+  buildKind: 'snapshot',
+  fromHeight: 0,
+  height: 976083,
+  fromBlockHashHex: '0000000000000000000000000000000000000000000000000000000000000000',
+  blockHashHex: '000000000000000000020655834cd975ec2b84b30a0e9c0fc95c93fd189e8161',
+  muhashHex: '0537e033ab26f2b9ad2058fd146d6bc418be890f660ad98f4398b6cbfa2f116f',
+  bucketSuperRootHex: '07ddba5b2d7944232253010ad69ee26860ea80a902dcbae2f10e9748739b7b0e',
+  onionSuperRootHex: '84f60536af4904b77fef108c18d465d97532fbbf4f08d20c4c07240bb1937d21',
+  paramsHashHex: 'f66729f042bcce7c205056b5dc5fcd766f32191fc95db3f442dd74bcbc228dd4',
+  networkMagicHex: 'f9beb4d9',
+  builderBinarySha256Hex: '94143bb8c1d06bc3158e8de4f73b6bd134b827a95de60522742299f2a7ffe95b',
+  builderGitCommit: '5e9fade73c01b40989204205b494dfc6dfef6efb',
+  onionEntrySize: 3_328,
+  proofVersion: 2,
+  onionTotalPackedEntries: 964_962,
+  onionIndexBinsPerTable: 10_452,
+  onionChunkBinsPerTable: 38_572,
+  onionIndexSlotsPerBin: 221,
+  onionIndexSlotSize: 15,
+  description: 'mainnet_976083 native full-build v2 snapshot',
+};
 
-/** v2 pins for the VPSBG Direct ORAM service. The layout and database
- * roots match the Onion service; the native full-build producer has its own
- * builder identity. */
-export const PRODUCTION_ORAM_DB_PROOF_V2_PINS: DatabaseProofPin[] =
-  PRODUCTION_ONION_DB_PROOF_V2_PINS.map((pin) => ({
-    ...pin,
-    builderBinarySha256Hex: 'cf973a833f9b892743e451da4c2937c82865b12d8901c48ac4483b5e0696ba6f',
-    builderGitCommit: '8d9d21a6be560236cb666269cf1f93a3de53bb1f',
-    description: `${pin.description}; VPSBG native full-build producer`,
-  }));
+/** Native 7680-byte OnionPIR D2 snapshot served by pir1 (`mainnet_976083_d2_7680_da75f16_20261211`). */
+const MAINNET_976083_7680_DB_PROOF_V2_PIN: DatabaseProofPin = {
+  dbId: 0,
+  buildKind: 'snapshot',
+  fromHeight: 0,
+  height: 976083,
+  fromBlockHashHex: '0000000000000000000000000000000000000000000000000000000000000000',
+  blockHashHex: '000000000000000000020655834cd975ec2b84b30a0e9c0fc95c93fd189e8161',
+  muhashHex: '0537e033ab26f2b9ad2058fd146d6bc418be890f660ad98f4398b6cbfa2f116f',
+  bucketSuperRootHex: '07ddba5b2d7944232253010ad69ee26860ea80a902dcbae2f10e9748739b7b0e',
+  onionSuperRootHex: '55dd99922d035fb9270d14ba04e4b2758e3789b691cd746a3cb07a71a8237287',
+  paramsHashHex: 'b364277a0e6651fff69941a3f38fa0ab25cd45764f1310714306adcef3099c3d',
+  networkMagicHex: 'f9beb4d9',
+  builderBinarySha256Hex: '88be00e3d349d58716be78b64f6715ad88d0a9dbddc7b5454b463082e1f047e6',
+  builderGitCommit: 'da75f1612387dc89e155ec723e664989c31a0b6d',
+  onionEntrySize: 7_680,
+  proofVersion: 2,
+  onionTotalPackedEntries: 407_104,
+  onionIndexBinsPerTable: 4_512,
+  onionChunkBinsPerTable: 16_348,
+  onionIndexSlotsPerBin: 512,
+  onionIndexSlotSize: 15,
+  description: 'mainnet_976083 native full-build v2 snapshot (7680-byte OnionPIR bins)',
+};
+
+/** Singleton catalog for OnionPIR, DPF and Harmony (7680-byte D2 generation on pir1). */
+export const PRODUCTION_ONION_DB_PROOF_V2_PINS: DatabaseProofPin[] = [MAINNET_976083_7680_DB_PROOF_V2_PIN];
+
+/** VPSBG's snapshot-only Direct ORAM catalog retains its serving 976083 generation. */
+export const PRODUCTION_ORAM_DB_PROOF_V2_PINS: DatabaseProofPin[] = [MAINNET_976083_DB_PROOF_V2_PIN];
