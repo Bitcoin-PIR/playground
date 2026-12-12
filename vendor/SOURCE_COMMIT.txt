@@ -1,1 +1,1 @@
-BitcoinPIR @ ba5150ba5e74b02f2ca18978ee6fe799efaa201c
+BitcoinPIR @ e588816a4671fd6f3d84072e60e99fefb1a3d756
