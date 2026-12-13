@@ -90,7 +90,7 @@ export function AddressInput({
         <dl className="rounded-md bg-zinc-50 px-3 py-2 text-xs font-mono dark:bg-zinc-900">
           <Row label="type" value={parsed.scriptType} />
           <Row label="scriptPubKey" value={parsed.scriptPubKeyHex} mono />
-          <Row label="scripthash (HASH160)" value={parsed.scriptHashHex} mono />
+          <Row label="script key (SHA-256)" value={parsed.scriptKeyHex} mono />
         </dl>
       )}
       {invalid && (

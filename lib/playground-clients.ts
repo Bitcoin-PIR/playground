@@ -49,6 +49,12 @@ import {
 } from '@vendor/web/production-providers';
 import type { CreditEnablement, CreditProvider } from '@vendor/web/credits';
 import type { QueryResult, UtxoEntry } from '@vendor/web/types';
+import { scriptKeysForSchema } from '@vendor/web/hash';
+import {
+  catalogSchemaVersion,
+  databaseCatalogFromWasmJson,
+  type DatabaseCatalog,
+} from '@vendor/web/server-info';
 import type { Backend } from '@/components/BackendSelector';
 
 // ── Public result shapes ──────────────────────────────────────────────────
@@ -441,7 +447,7 @@ type SessionFacts = Pick<
 
 function paymentRequiredResult(
   backend: Backend,
-  scriptHash: Uint8Array,
+  scriptKey: Uint8Array,
   scriptPubKeyHex: string,
   t0: number,
   facts: SessionFacts,
@@ -451,7 +457,7 @@ function paymentRequiredResult(
   return {
     backend,
     scriptPubKeyHex,
-    scriptHashHex: bytesToHex(scriptHash),
+    scriptHashHex: bytesToHex(scriptKey),
     totalElapsedMs: performance.now() - t0,
     queryElapsedMs: 0,
     utxos: [],
@@ -464,12 +470,29 @@ function paymentRequiredResult(
   };
 }
 
+// ── The script key of database 0 ──────────────────────────────────────────
+
+/**
+ * The key `scriptPubKeyHex` is looked up under in database 0. The catalog
+ * says which schema the database has: a DB V3 database is keyed by the
+ * 32-byte SHA-256 of the scriptPubKey, a DB V2 one by its 20-byte HASH160.
+ */
+function scriptKeyForDb0(
+  catalog: DatabaseCatalog | null,
+  scriptPubKeyHex: string,
+): { key: Uint8Array; schema: 2 | 3 } {
+  const db = catalog?.databases.find((entry) => entry.dbId === 0);
+  if (!db) throw new Error('The server lists no database 0');
+  const schema = catalogSchemaVersion(db);
+  return { key: scriptKeysForSchema([scriptPubKeyHex], schema)[0], schema };
+}
+
 // ── DPF + HarmonyPIR (wasm clients) ───────────────────────────────────────
 
 interface WasmTwoServerClient extends ClientWithAttest {
   connect(): Promise<void>;
-  fetchCatalog(): Promise<{ free?: () => void }>;
-  queryBatchVerified(scriptHashes: Uint8Array, dbId: number): Promise<unknown>;
+  fetchCatalog(): Promise<{ toJson(): unknown; free?: () => void }>;
+  queryBatchVerified(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<unknown>;
   disconnect(): Promise<void>;
   free?: () => void;
 }
@@ -478,7 +501,6 @@ async function runTwoServerQuery(
   backend: 'dpf' | 'harmonypir',
   client: WasmTwoServerClient,
   servers: ServerLeg[],
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions,
   extraNotes: string[],
@@ -501,20 +523,27 @@ async function runTwoServerQuery(
     );
     const facts: SessionFacts = { attestation, operatorIdentity, credits, notes };
 
-    // Catalog warms the native-side state the query resolves `db_id` against.
-    const catalog = await client.fetchCatalog();
-    catalog.free?.();
+    // The catalog warms the native-side state the query resolves `db_id`
+    // against, and names the schema of database 0.
+    const catalogHandle = await client.fetchCatalog();
+    let catalog: DatabaseCatalog;
+    try {
+      catalog = databaseCatalogFromWasmJson(catalogHandle.toJson());
+    } finally {
+      catalogHandle.free?.();
+    }
+    const { key, schema } = scriptKeyForDb0(catalog, scriptPubKeyHex);
 
     const qStart = performance.now();
     let wqrs: any[];
     try {
       // Query + per-bucket Merkle verification: each result carries its own
       // verdict (not-found results included, as absence proofs).
-      wqrs = (await client.queryBatchVerified(scriptHash, 0)) as any[];
+      wqrs = (await client.queryBatchVerified(key, 0, schema)) as any[];
     } catch (e) {
       const msg = errorMessage(e);
       if (CREDITS_REFUSAL.test(msg)) {
-        return paymentRequiredResult(backend, scriptHash, scriptPubKeyHex, t0, facts, 'merkle', msg);
+        return paymentRequiredResult(backend, key, scriptPubKeyHex, t0, facts, 'merkle', msg);
       }
       throw e;
     }
@@ -531,7 +560,7 @@ async function runTwoServerQuery(
     return {
       backend,
       scriptPubKeyHex,
-      scriptHashHex: bytesToHex(scriptHash),
+      scriptHashHex: bytesToHex(key),
       totalElapsedMs: performance.now() - t0,
       queryElapsedMs: qElapsed,
       utxos,
@@ -566,7 +595,6 @@ const PIR2_LEG = (label: string, url: string): ServerLeg => ({
 });
 
 export async function runDpfQuery(
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions = {},
 ): Promise<PlaygroundQueryResult> {
@@ -576,7 +604,6 @@ export async function runDpfQuery(
     'dpf',
     client as unknown as WasmTwoServerClient,
     [PIR1_LEG('server0 (pir1)', PIR1_URL), PIR2_LEG('server1 (pir2)', PIR2_URL)],
-    scriptHash,
     scriptPubKeyHex,
     options,
     [],
@@ -584,7 +611,6 @@ export async function runDpfQuery(
 }
 
 export async function runHarmonyQuery(
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions = {},
 ): Promise<PlaygroundQueryResult> {
@@ -594,7 +620,6 @@ export async function runHarmonyQuery(
     'harmonypir',
     client as unknown as WasmTwoServerClient,
     [PIR1_LEG('hint (pir1)', HINT_URL), PIR2_LEG('query (pir2)', QUERY_URL)],
-    scriptHash,
     scriptPubKeyHex,
     options,
     ['HarmonyPIR fetches a one-time hint set (~140 MB) from the hint server before queries.'],
@@ -672,7 +697,6 @@ function summarizeAdapterAttestation(
 }
 
 export async function runOnionPirQuery(
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions = {},
 ): Promise<PlaygroundQueryResult> {
@@ -713,17 +737,18 @@ export async function runOnionPirQuery(
   });
   try {
     await client.connect();
+    const { key } = scriptKeyForDb0(client.getCatalog(), scriptPubKeyHex);
 
     const qStart = performance.now();
     let results: (QueryResult | null)[];
     try {
       // Verifies the per-bin Merkle proofs before it returns; each result
       // carries its own verdict.
-      results = await client.queryBatch([scriptHash], undefined, 0);
+      results = await client.queryBatch([key], undefined, 0);
     } catch (e) {
       const msg = errorMessage(e);
       if (CREDITS_REFUSAL.test(msg)) {
-        return paymentRequiredResult('onionpir', scriptHash, scriptPubKeyHex, t0, facts(), 'merkle', msg);
+        return paymentRequiredResult('onionpir', key, scriptPubKeyHex, t0, facts(), 'merkle', msg);
       }
       throw e;
     }
@@ -733,7 +758,7 @@ export async function runOnionPirQuery(
     return {
       backend: 'onionpir',
       scriptPubKeyHex,
-      scriptHashHex: bytesToHex(scriptHash),
+      scriptHashHex: bytesToHex(key),
       totalElapsedMs: performance.now() - t0,
       queryElapsedMs: qElapsed,
       utxos: out.utxos,
@@ -776,7 +801,6 @@ export function oramProductionConfig(creditProvider: CreditProvider = NO_CREDITS
 }
 
 export async function runOramQuery(
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions = {},
 ): Promise<PlaygroundQueryResult> {
@@ -806,15 +830,16 @@ export async function runOramQuery(
   try {
     await client.connect();
     const dbProof = client.getDatabaseProofStatus(0);
+    const { key } = scriptKeyForDb0(client.getCatalog(), scriptPubKeyHex);
 
     const qStart = performance.now();
     let results: (QueryResult | null)[];
     try {
-      results = await client.queryBatch([scriptHash], undefined, 0);
+      results = await client.queryBatch([key], undefined, 0);
     } catch (e) {
       const msg = errorMessage(e);
       if (CREDITS_REFUSAL.test(msg)) {
-        return paymentRequiredResult('oram', scriptHash, scriptPubKeyHex, t0, facts(), 'attested-oram', msg);
+        return paymentRequiredResult('oram', key, scriptPubKeyHex, t0, facts(), 'attested-oram', msg);
       }
       throw e;
     }
@@ -824,7 +849,7 @@ export async function runOramQuery(
     return {
       backend: 'oram',
       scriptPubKeyHex,
-      scriptHashHex: bytesToHex(scriptHash),
+      scriptHashHex: bytesToHex(key),
       totalElapsedMs: performance.now() - t0,
       queryElapsedMs: qElapsed,
       utxos: out.utxos,
@@ -882,13 +907,12 @@ function bytesToHex(bytes: Uint8Array): string {
 
 export async function runQuery(
   backend: Backend,
-  scriptHash: Uint8Array,
   scriptPubKeyHex: string,
   options: PlaygroundQueryOptions = {},
 ): Promise<PlaygroundQueryResult> {
-  if (backend === 'dpf') return runDpfQuery(scriptHash, scriptPubKeyHex, options);
-  if (backend === 'harmonypir') return runHarmonyQuery(scriptHash, scriptPubKeyHex, options);
-  if (backend === 'onionpir') return runOnionPirQuery(scriptHash, scriptPubKeyHex, options);
-  if (backend === 'oram') return runOramQuery(scriptHash, scriptPubKeyHex, options);
+  if (backend === 'dpf') return runDpfQuery(scriptPubKeyHex, options);
+  if (backend === 'harmonypir') return runHarmonyQuery(scriptPubKeyHex, options);
+  if (backend === 'onionpir') return runOnionPirQuery(scriptPubKeyHex, options);
+  if (backend === 'oram') return runOramQuery(scriptPubKeyHex, options);
   throw new Error(`Unknown backend ${backend as string}`);
 }
