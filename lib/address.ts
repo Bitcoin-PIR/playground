@@ -12,7 +12,7 @@ import {
   addressToScriptPubKey,
   bytesToHex,
   hexToBytes,
-  scriptHash as hash160,
+  scriptHashV3,
 } from '@vendor/web/hash';
 
 export interface ParsedAddress {
@@ -20,10 +20,10 @@ export interface ParsedAddress {
   address: string;
   /** scriptPubKey hex (with opcodes, e.g. "0014<20B hash>"). */
   scriptPubKeyHex: string;
-  /** 20-byte HASH160(scriptPubKey) — the PIR query key. */
-  scriptHash: Uint8Array;
-  /** Hex form of `scriptHash`, for display. */
-  scriptHashHex: string;
+  /** Hex of the PIR query key of a DB V3 database: the 32-byte SHA-256 of
+   * the scriptPubKey. The backends derive the key themselves, from the
+   * schema of the database they query; this one is for display. */
+  scriptKeyHex: string;
   /** P2PKH / P2WPKH / P2SH / P2WSH / P2TR. */
   scriptType: ScriptType;
 }
@@ -52,12 +52,10 @@ export function parseAddress(input: string): ParsedAddress | null {
   const spkHex = addressToScriptPubKey(trimmed);
   if (!spkHex) return null;
   const spk = hexToBytes(spkHex);
-  const sh = hash160(spk);
   return {
     address: trimmed,
     scriptPubKeyHex: spkHex,
-    scriptHash: sh,
-    scriptHashHex: bytesToHex(sh),
+    scriptKeyHex: bytesToHex(scriptHashV3(spk)),
     scriptType: classifyScript(spkHex),
   };
 }

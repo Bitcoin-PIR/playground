@@ -14,7 +14,12 @@ import { loadWasm } from '@/lib/wasm-loader';
 import { PIR1_URL, PIR2_URL, HINT_URL, QUERY_URL } from '@/lib/endpoints';
 import { ensureOnionWasmFactory } from '@/lib/playground-clients';
 import { FrameTap, type CapturedFrame } from './frame-tap';
-import { hexToBytes, scriptHash, addressToScriptPubKey } from '@vendor/web/hash';
+import { addressToScriptPubKey, scriptKeysForSchema } from '@vendor/web/hash';
+import {
+  catalogSchemaVersion,
+  databaseCatalogFromWasmJson,
+  type DatabaseCatalog,
+} from '@vendor/web/server-info';
 import { OnionPirWebClient } from '@vendor/web/onionpir_client';
 
 // ─── Backend tag ─────────────────────────────────────────────────────────────
@@ -37,47 +42,40 @@ export interface QueryRun {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /**
- * Convert a Bitcoin address OR a raw scriptPubKey hex into a 20-byte
- * HASH160 scripthash, matching what the PIR clients expect.
- *
- * Rules:
- *   - Address (P2PKH / P2SH / Bech32) → encode to scriptPubKey, then HASH160
- *   - 40-char hex (already a 20-byte HASH160) → use verbatim
- *   - Any other hex string → treat as a scriptPubKey hex, take HASH160
+ * Convert a Bitcoin address OR a raw scriptPubKey hex into scriptPubKey hex.
+ * The PIR key is derived from it once the catalog says which schema database
+ * 0 has (`scriptKeyForDb0`): a hash of the script cannot be turned into the
+ * other schema's hash, so a bare script hash is not accepted.
  */
-export function deriveScriptHash(input: string): Uint8Array {
+export function deriveScriptPubKeyHex(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) throw new Error('Empty address / SPK');
 
   // Try address first.
   const spk = addressToScriptPubKey(trimmed);
-  if (spk) {
-    return scriptHash(hexToBytes(spk));
-  }
+  if (spk) return spk;
 
-  // Plain hex?
-  if (/^[0-9a-fA-F]+$/.test(trimmed)) {
-    if (trimmed.length === 40) {
-      // Already a 20-byte scripthash hex.
-      return hexToBytes(trimmed);
-    }
-    // Otherwise interpret as a scriptPubKey hex.
-    return scriptHash(hexToBytes(trimmed));
-  }
+  // Plain hex: a scriptPubKey.
+  if (/^[0-9a-fA-F]+$/.test(trimmed) && trimmed.length % 2 === 0) return trimmed.toLowerCase();
 
-  throw new Error('Not a recognised Bitcoin address or hex');
+  throw new Error('Not a recognised Bitcoin address or scriptPubKey hex');
 }
 
-// ─── Packed scripthash for the WASM API ─────────────────────────────────────
-
-function packOne(sh: Uint8Array): Uint8Array {
-  if (sh.length !== 20) throw new Error(`scripthash must be 20 bytes, got ${sh.length}`);
-  return sh;
+/** The key the script is looked up under in database 0, and that database's
+ * schema: SHA-256 of the scriptPubKey for DB V3, HASH160 for DB V2. */
+function scriptKeyForDb0(
+  catalog: DatabaseCatalog | null,
+  spkHex: string,
+): { key: Uint8Array; schema: 2 | 3 } {
+  const db = catalog?.databases.find((entry) => entry.dbId === 0);
+  if (!db) throw new Error('The server lists no database 0');
+  const schema = catalogSchemaVersion(db);
+  return { key: scriptKeysForSchema([spkHex], schema)[0], schema };
 }
 
 // ─── DPF runner ──────────────────────────────────────────────────────────────
 
-async function runDpf(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
+async function runDpf(tap: FrameTap, spkHex: string): Promise<QueryRun> {
   const wasm = await loadWasm();
   const client = new wasm.WasmDpfClient(PIR1_URL, PIR2_URL);
   try {
@@ -87,11 +85,12 @@ async function runDpf(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
     // ciphertext (opaque to our wire inspection). To make the invariants
     // observable in the explorer, we leave the channel in cleartext.
     await client.connect();
-    await client.fetchCatalog();
+    const catalog = await client.fetchCatalog();
+    const { key, schema } = scriptKeyForDb0(databaseCatalogFromWasmJson(catalog.toJson()), spkHex);
     // `queryBatch` verifies Merkle internally on the wasm-bindgen
     // DPF/Harmony clients — the returned `merkleVerified` is a real verdict.
     // OnionPIR's `queryBatch` does the same (see runOnion below).
-    const results = await client.queryBatch(packOne(sh), 0);
+    const results = await client.queryBatch(key, 0, schema);
     const found = Array.isArray(results) && results.length > 0 && results[0] !== null;
     let outcome: string;
     if (found) {
@@ -114,13 +113,14 @@ async function runDpf(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
 
 // ─── HarmonyPIR runner ───────────────────────────────────────────────────────
 
-async function runHarmony(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
+async function runHarmony(tap: FrameTap, spkHex: string): Promise<QueryRun> {
   const wasm = await loadWasm();
   const client = new wasm.WasmHarmonyClient(HINT_URL, QUERY_URL);
   try {
     // Same channel rationale as DPF — leave cleartext for observability.
     await client.connect();
     const catalog = await client.fetchCatalog();
+    const { key, schema } = scriptKeyForDb0(databaseCatalogFromWasmJson(catalog.toJson()), spkHex);
     // The HarmonyPIR client needs main-DB hints before issuing queries.
     // `fetchHintsWithProgress` pulls them; total ≈ index_k + chunk_k = 155.
     try {
@@ -131,7 +131,7 @@ async function runHarmony(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
       // truly missing.
     }
     // Same Merkle-verifies-inline note as DPF above.
-    const results = await client.queryBatch(packOne(sh), 0);
+    const results = await client.queryBatch(key, 0, schema);
     const found = Array.isArray(results) && results.length > 0 && results[0] !== null;
     let outcome: string;
     if (found) {
@@ -154,7 +154,7 @@ async function runHarmony(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
 
 // ─── OnionPIR runner ─────────────────────────────────────────────────────────
 
-async function runOnion(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
+async function runOnion(tap: FrameTap, spkHex: string): Promise<QueryRun> {
   // OnionPIR uses the hand-rolled TS client (SEAL doesn't compile to
   // wasm32). The .mjs + .wasm artifacts live under public/wasm/; we
   // install the factory via the documented `__onionpirWasmFactory`
@@ -165,7 +165,8 @@ async function runOnion(tap: FrameTap, sh: Uint8Array): Promise<QueryRun> {
   const client = new OnionPirWebClient({ serverUrl: PIR1_URL });
   try {
     await client.connect();
-    const results = await client.queryBatch([sh], undefined, 0);
+    const { key } = scriptKeyForDb0(client.getCatalog(), spkHex);
+    const results = await client.queryBatch([key], undefined, 0);
     const found = Array.isArray(results) && results.length > 0 && !!results[0];
 
     // `queryBatch` verifies the per-bin Merkle proofs (the FHE sibling
@@ -220,9 +221,9 @@ export async function runQuery(opts: RunOptions): Promise<QueryRun> {
     tap.attach();
   }
   try {
-    let sh: Uint8Array;
+    let spkHex: string;
     try {
-      sh = deriveScriptHash(input);
+      spkHex = deriveScriptPubKeyHex(input);
     } catch (e) {
       const msg = (e as Error)?.message ?? String(e);
       return {
@@ -234,9 +235,9 @@ export async function runQuery(opts: RunOptions): Promise<QueryRun> {
     }
 
     try {
-      if (backend === 'dpf') return await runDpf(tap, sh);
-      if (backend === 'harmonypir') return await runHarmony(tap, sh);
-      if (backend === 'onionpir') return await runOnion(tap, sh);
+      if (backend === 'dpf') return await runDpf(tap, spkHex);
+      if (backend === 'harmonypir') return await runHarmony(tap, spkHex);
+      if (backend === 'onionpir') return await runOnion(tap, spkHex);
       throw new Error(`Unsupported backend: ${backend}`);
     } catch (e) {
       const msg = (e as Error)?.message ?? String(e);

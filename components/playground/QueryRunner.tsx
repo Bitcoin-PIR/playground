@@ -39,7 +39,7 @@ export function QueryRunner() {
         );
       }, 1200);
       try {
-        const r = await runQuery(backend, parsed.scriptHash, parsed.scriptPubKeyHex);
+        const r = await runQuery(backend, parsed.scriptPubKeyHex);
         setResult(r);
         setProgress(null);
       } finally {

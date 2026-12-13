@@ -53,10 +53,12 @@ declare module 'pir-sdk-wasm' {
     announce(serverIndex: number): Promise<WasmAnnounceVerification>;
     /** After the sealed channel: 'not-enabled' | 'not-required' | 'required' | 'best-effort'. */
     enableCredits(serverIndex: number, provider: CreditProvider): Promise<string>;
+    /** \`toJson().databases[i].schemaVersion\`: 3 = 32-byte SHA-256 keys (DB V3), 2 = 20-byte HASH160. */
     fetchCatalog(): Promise<any>;
-    /** Query + per-bucket Merkle verification; each result reports \`merkleVerified\`. */
-    queryBatchVerified(scriptHashes: Uint8Array, dbId: number): Promise<WasmQueryResult[]>;
-    queryBatch(scriptHashes: Uint8Array, dbId: number): Promise<any>;
+    /** Query + per-bucket Merkle verification; each result reports \`merkleVerified\`.
+     * \`scriptKeys\`: the keys back to back, in the schema of the database. */
+    queryBatchVerified(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<WasmQueryResult[]>;
+    queryBatch(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<any>;
     disconnect(): Promise<void>;
     free(): void;
   }
@@ -71,8 +73,8 @@ declare module 'pir-sdk-wasm' {
     fetchHintsWithProgress(catalog: any, dbId: number, progress: (p: any) => void): Promise<void>;
     saveHints(): any;
     /** Fetches hints on first use; query + Merkle verification, reported per result. */
-    queryBatchVerified(scriptHashes: Uint8Array, dbId: number): Promise<WasmQueryResult[]>;
-    queryBatch(scriptHashes: Uint8Array, dbId: number): Promise<any>;
+    queryBatchVerified(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<WasmQueryResult[]>;
+    queryBatch(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<any>;
     disconnect(): Promise<void>;
     free(): void;
   }
@@ -138,7 +140,9 @@ declare module 'bitcoin-pir-web' {
     readonly operatorIdentity: { state: string; [k: string]: unknown };
     connect(): Promise<void>;
     getDatabaseProofStatus(dbId: number): { state: string } | undefined;
-    queryBatch(scriptHashes: Uint8Array[], onProgress?: unknown, dbId?: number): Promise<(QueryResult | null)[]>;
+    /** The server's databases, once connected. */
+    getCatalog(): { databases: DatabaseCatalogEntry[] } | null;
+    queryBatch(scriptKeys: Uint8Array[], onProgress?: unknown, dbId?: number): Promise<(QueryResult | null)[]>;
     disconnect(): void;
   }
   /** Credits wallet (see /docs/sdk/payments). */
@@ -153,7 +157,15 @@ declare module 'bitcoin-pir-web' {
   export function topUpX402(issuer: IssuerClient, store: CashuStore, sat: number, hooks?: any): Promise<number>;
   /** Mainnet address -> scriptPubKey hex (with opcodes), or null if undecodable. */
   export function addressToScriptPubKey(address: string): string | null;
-  /** HASH160(scriptPubKey) — the 20-byte PIR query key. */
+  /** A database of a server's catalog. */
+  export interface DatabaseCatalogEntry { dbId: number; name: string; height: number; schemaVersion?: 2 | 3; [k: string]: unknown }
+  /** The schema of a database: 3 = keyed by SHA-256(scriptPubKey), 2 = by HASH160. */
+  export function catalogSchemaVersion(db: DatabaseCatalogEntry): 2 | 3;
+  /** scriptPubKey hex -> PIR query keys of that schema (32 bytes for 3, 20 for 2). */
+  export function scriptKeysForSchema(spkHexes: string[], schemaVersion: 2 | 3): Uint8Array[];
+  /** SHA-256(scriptPubKey) — the 32-byte query key of a DB V3 database. */
+  export function scriptHashV3(scriptPubKey: Uint8Array): Uint8Array;
+  /** HASH160(scriptPubKey) — the 20-byte query key of a DB V2 database. */
   export function scriptHash(scriptPubKey: Uint8Array): Uint8Array;
   export function hexToBytes(hex: string): Uint8Array;
   export function bytesToHex(bytes: Uint8Array): string;
@@ -199,7 +211,9 @@ declare module 'bitcoin-pir-web/onionpir_client' {
     });
     connect(): Promise<void>;
     /** Verifies the per-bin Merkle proofs before it returns; see \`merkleVerified\`. */
-    queryBatch(scriptHashes: Uint8Array[]): Promise<(OnionQueryResult | null)[]>;
+    /** The server's databases, once connected. */
+    getCatalog(): { databases: import('bitcoin-pir-web').DatabaseCatalogEntry[] } | null;
+    queryBatch(scriptKeys: Uint8Array[]): Promise<(OnionQueryResult | null)[]>;
     disconnect(): void;
   }
 }
