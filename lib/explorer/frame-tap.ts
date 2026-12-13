@@ -18,7 +18,7 @@
  *   transport; the WASM constructs the socket internally. Monkey-patching
  *   `window.WebSocket` is the only way to see those frames from JS.
  *
- * The wire format (see vendor/bitcoinpir-web/protocol.ts):
+ * The wire format:
  *   [4B len LE][1B opcode][payload...]
  *
  * For an INDEX_BATCH (opcode 0x11) request:
@@ -48,7 +48,6 @@ export const EXPECTED_INDEX_CUCKOO_NUM_HASHES = INDEX_CUCKOO_NUM_HASHES;
 export const REQ_OPCODES: Record<number, string> = {
   0x00: 'PING',
   0x01: 'GET_INFO',
-  0x02: 'GET_DB_CATALOG',
   0x03: 'GET_INFO_JSON',
   0x04: 'RESIDENCY',
   0x05: 'ATTEST',
@@ -56,7 +55,13 @@ export const REQ_OPCODES: Record<number, string> = {
   0x07: 'CHANNEL_FRAME',
   0x08: 'CRED_PRESENT',
   0x09: 'CASHU_BAT_PRESENT',
+  0x0c: 'GET_DB_PROOF_V2',
   0x11: 'INDEX_BATCH',
+  0x12: 'CREDIT_PRESENT',
+  0x13: 'API_KEY',
+  0x14: 'CHANNEL_HANDSHAKE_V2',
+  0x15: 'ATTEST_V3',
+  0x16: 'GET_DB_CATALOG_V2',
   0x21: 'CHUNK_BATCH',
   0x31: 'MERKLE_SIBLING_BATCH',
   0x32: 'MERKLE_TREE_TOP',
@@ -68,19 +73,20 @@ export const REQ_OPCODES: Record<number, string> = {
   0x43: 'HARMONY_BATCH_QUERY',
   0x44: 'HARMONY_HINTS_V2',
   0x46: 'HARMONY_HINTS_V2_HALF',
+  0x47: 'HARMONY_HINTS_V3',
+  0x48: 'HARMONY_HINTS_V3_HALF',
+  0x49: 'HARMONY_HINTS_256',
   0x50: 'ONION_REGISTER_KEYS',
   0x51: 'ONION_INDEX_QUERY',
   0x52: 'ONION_CHUNK_QUERY',
-  0x53: 'ONION_MERKLE_INDEX_SIBLING',
   0x54: 'ONION_MERKLE_INDEX_TREE_TOP',
-  0x55: 'ONION_MERKLE_DATA_SIBLING',
   0x56: 'ONION_MERKLE_DATA_TREE_TOP',
+  0x61: 'ORAM_LOOKUP_V2',
 };
 
 export const RESP_OPCODES: Record<number, string> = {
   0x00: 'PONG',
   0x01: 'INFO',
-  0x02: 'DB_CATALOG',
   0x03: 'INFO_JSON',
   0x04: 'RESIDENCY',
   0x05: 'ATTEST',
@@ -88,7 +94,13 @@ export const RESP_OPCODES: Record<number, string> = {
   0x07: 'CHANNEL_FRAME',
   0x08: 'CRED_OK',
   0x09: 'CASHU_BAT_OK',
+  0x0c: 'DB_PROOF_V2',
   0x11: 'INDEX_BATCH',
+  0x12: 'CREDIT_OK',
+  0x13: 'API_KEY_OK',
+  0x14: 'CHANNEL_HANDSHAKE_V2',
+  0x15: 'ATTEST_V3',
+  0x16: 'DB_CATALOG_V2',
   0x21: 'CHUNK_BATCH',
   0x31: 'MERKLE_SIBLING_BATCH',
   0x32: 'MERKLE_TREE_TOP',
@@ -99,13 +111,13 @@ export const RESP_OPCODES: Record<number, string> = {
   0x42: 'HARMONY_QUERY',
   0x43: 'HARMONY_BATCH_QUERY',
   0x44: 'HARMONY_HINTS_KEY',
+  0x47: 'HARMONY_HINTS_KEY_V3',
   0x50: 'ONION_KEYS_ACK',
   0x51: 'ONION_INDEX_RESULT',
   0x52: 'ONION_CHUNK_RESULT',
-  0x53: 'ONION_MERKLE_INDEX_SIBLING',
   0x54: 'ONION_MERKLE_INDEX_TREE_TOP',
-  0x55: 'ONION_MERKLE_DATA_SIBLING',
   0x56: 'ONION_MERKLE_DATA_TREE_TOP',
+  0x61: 'ORAM_LOOKUP_V2',
   0xff: 'ERROR',
 };
 

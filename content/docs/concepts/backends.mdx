@@ -97,8 +97,9 @@ One server, no collusion assumption.
 - **Slower per query** than DPF or HarmonyPIR by a wide margin —
   FHE evaluation is expensive.
 - **Larger ciphertexts** on the wire.
-- **No batched queries** — each script hash is one separate
-  ciphertext. You can pipeline them, but the per-query cost dominates.
+- **Expensive rounds** — a batch is placed across PBC groups as in
+  DPF, but every group of a round is an FHE query the server
+  evaluates homomorphically.
 - **Stateful FHE keys** — the client registers a public key with the
   server; key rotation is a manual step.
 - **No WASM client.** SEAL doesn't compile to `wasm32-unknown-unknown`.
@@ -132,7 +133,7 @@ performance-shaped (how many queries per session?), not security-shaped.
 The three backends can run side-by-side. A wallet might:
 
 - Use **HarmonyPIR** for the initial full-snapshot sync against the
-  authoritative database (~880k blocks of UTXOs).
+  authoritative database.
 - Use **DPF** for delta syncs against per-block delta databases —
   the hint phase isn't worth the warm-up for a small delta.
 - Use **OnionPIR** as a fallback when only one of the two servers

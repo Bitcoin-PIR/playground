@@ -12,8 +12,9 @@ For the framing envelope shared with the other backends see
 
 The server-side database has two layers:
 
-- **INDEX layer.** A cuckoo table that maps each script hash to a
-  pointer (`start_chunk_id`, `num_chunks`) into the chunk layer.
+- **INDEX layer.** A cuckoo table that maps each script hash — the
+  32-byte `SHA-256(scriptPubKey)` — to a pointer (`start_chunk_id`,
+  `num_chunks`) into the chunk layer.
   Each INDEX bin has `INDEX_SLOTS_PER_BIN = 4` slots; each slot is
   `INDEX_SLOT_SIZE = 13` bytes (8 B fingerprint tag, 4 B
   `start_chunk_id`, 1 B `num_chunks`).
@@ -35,7 +36,7 @@ which database the keys index into.
 ### Group selection
 
 The client derives `NUM_HASHES = 3` candidate **PBC groups** for the
-script hash via `derive_groups(script_hash, K)`. The PBC planner
+script hash via `derive_groups_3_v3(script_hash, K)`. The PBC planner
 picks one of the three for the actual query placement (the other two
 candidates are reserved by the server for the same script hash, so
 any of the three can serve the query). See [the INDEX Merkle
@@ -43,7 +44,7 @@ group-symmetry invariant](/docs/privacy/invariants) for why the
 planner picks rather than the client.
 
 The client also derives two **cuckoo positions** within the chosen
-group via `cuckoo_hash(script_hash, key, num_bins)` for each of the
+group via `cuckoo_hash_v3(script_hash, key, num_bins)` for each of the
 `INDEX_CUCKOO_NUM_HASHES = 2` hash functions. These are the two bins
 where the script hash *might* live; the client must check both.
 
@@ -51,8 +52,9 @@ where the script hash *might* live; the client must check both.
 
 For each of the K = 75 groups in the batch, the client builds a DPF
 keypair targeting the cuckoo bin it wants to read. The bin index is
-encoded in a domain of `2^DPF_N = 2^20 = 1,048,576` entries (large
-enough to cover any per-group cuckoo table).
+encoded in a domain of `2^dpf_n` entries, where `dpf_n` is the
+smallest exponent with `2^dpf_n ≥ bins_per_table` (the catalog reports
+it for each table).
 
 The two keys are produced by `libdpf::Dpf::gen_keys(point, value=1)`:
 
@@ -87,7 +89,8 @@ key replaced by the corresponding share of the indexed bin's content.
 The client XORs the two servers' shares to recover the bin content
 (`INDEX_SLOTS_PER_BIN * INDEX_SLOT_SIZE = 4 * 13 = 52` bytes per
 bin). It then scans the bin's slots for one whose `tag` matches
-`compute_tag(tag_seed, script_hash)`:
+`compute_tag_v3(tag_seed, script_hash)`, an 8-byte keyed SHA-256
+fingerprint:
 
 - Found → take `start_chunk_id` and `num_chunks` from the matching
   slot. Proceed to the CHUNK phase.
@@ -118,8 +121,8 @@ REQ_CHUNK_BATCH (0x21)
   + BatchQuery payload
     + 2B round_id
     + 1B count = K_CHUNK = 80
-    + 1B keys_per_group = 3 (one per cuckoo position)
-    + per-group: 3 × (2B key_len + key bytes)
+    + 1B keys_per_group = 2 (one per cuckoo position)
+    + per-group: 2 × (2B key_len + key bytes)
     + (optional trailing db_id byte)
 ```
 
@@ -179,7 +182,7 @@ distribution:
 | Round           | Count   | Keys per group |
 | --------------- | ------- | -------------- |
 | INDEX           | K = 75  | 2              |
-| CHUNK           | 80      | 3              |
+| CHUNK           | 80      | 2              |
 | INDEX Merkle    | 2 items per query (group-symmetric placement) | — |
 
 A wire observer that sees a `count` deviating from these constants
@@ -188,8 +191,8 @@ is looking at a regression, not a normal query.
 ## Implementation reference
 
 - TS adapter: [`web/src/dpf-adapter.ts`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/web/src/dpf-adapter.ts)
-- Rust client: [`pir-sdk-client/src/dpf.rs`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/pir-sdk-client/src/dpf.rs)
-- Server eval: [`pir-runtime-core/src/eval.rs`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/pir-runtime-core/src/eval.rs)
+- Rust client: [`crates/sdk/client/src/dpf/`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/tree/main/crates/sdk/client/src/dpf)
+- Server eval: [`crates/protocol/runtime/src/eval.rs`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/crates/protocol/runtime/src/eval.rs)
 
 ## Where to go next
 

@@ -927,11 +927,16 @@ export class WasmDatabaseCatalog {
      *       "chunkBins": 1500000,
      *       "indexK": 75,
      *       "chunkK": 80,
-     *       "tagSeed": "0x123456789abcdef0"
+     *       "tagSeed": "0x123456789abcdef0",
+     *       "schemaVersion": 3
      *     }
      *   ]
      * }
      * ```
+     *
+     * Every entry must state `schemaVersion: 3` (32-byte script hashes,
+     * 8-byte tags); an entry without it, or with another schema, is an
+     * error.
      * @param {any} json
      * @returns {WasmDatabaseCatalog}
      */
@@ -1497,11 +1502,10 @@ export class WasmDpfClient {
      * `WasmQueryResult.toJson()` for the shape).
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id, schema_version) {
-        const ret = wasm.wasmdpfclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatch(script_hashes, db_id) {
+        const ret = wasm.wasmdpfclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
         return ret;
     }
     /**
@@ -1516,11 +1520,10 @@ export class WasmDpfClient {
      * wire-level batch is unchanged.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchVerified(script_hashes, db_id, schema_version) {
-        const ret = wasm.wasmdpfclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatchVerified(script_hashes, db_id) {
+        const ret = wasm.wasmdpfclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id);
         return ret;
     }
     /**
@@ -1554,18 +1557,17 @@ export class WasmDpfClient {
      * corresponds to the i-th script hash in the packed input.
      *
      * # Arguments
-     * * `script_hashes` — packed `Uint8Array` of length `20 * N`
+     * * `script_hashes` — packed `Uint8Array` of length `32 * N`
      * * `last_height` — must be `null`/`undefined`: the client keeps no
      *   previous results, so it always syncs from the best full snapshot.
      *   A height is rejected before anything is sent (a delta chain only
      *   carries changes and needs the previous results to apply them to)
      * @param {Uint8Array} script_hashes
      * @param {number | null} [last_height]
-     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    sync(script_hashes, last_height, schema_version) {
-        const ret = wasm.wasmdpfclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    sync(script_hashes, last_height) {
+        const ret = wasm.wasmdpfclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0);
         return ret;
     }
     /**
@@ -1583,11 +1585,10 @@ export class WasmDpfClient {
      * @param {Uint8Array} script_hashes
      * @param {number | null | undefined} last_height
      * @param {Function} progress
-     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    syncWithProgress(script_hashes, last_height, progress, schema_version) {
-        const ret = wasm.wasmdpfclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    syncWithProgress(script_hashes, last_height, progress) {
+        const ret = wasm.wasmdpfclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress);
         return ret;
     }
     /**
@@ -2060,11 +2061,10 @@ export class WasmHarmonyClient {
      * [`WasmDpfClient::query_batch`].
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id, schema_version) {
-        const ret = wasm.wasmharmonyclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatch(script_hashes, db_id) {
+        const ret = wasm.wasmharmonyclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
         return ret;
     }
     /**
@@ -2076,11 +2076,10 @@ export class WasmHarmonyClient {
      * path that this wrapper delegates to.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchVerified(script_hashes, db_id, schema_version) {
-        const ret = wasm.wasmharmonyclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatchVerified(script_hashes, db_id) {
+        const ret = wasm.wasmharmonyclient_queryBatchVerified(this.__wbg_ptr, script_hashes, db_id);
         return ret;
     }
     /**
@@ -2179,11 +2178,10 @@ export class WasmHarmonyClient {
      * identical.
      * @param {Uint8Array} script_hashes
      * @param {number | null} [last_height]
-     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    sync(script_hashes, last_height, schema_version) {
-        const ret = wasm.wasmharmonyclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    sync(script_hashes, last_height) {
+        const ret = wasm.wasmharmonyclient_sync(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0);
         return ret;
     }
     /**
@@ -2194,11 +2192,10 @@ export class WasmHarmonyClient {
      * @param {Uint8Array} script_hashes
      * @param {number | null | undefined} last_height
      * @param {Function} progress
-     * @param {number | null} [schema_version]
      * @returns {Promise<WasmSyncResult>}
      */
-    syncWithProgress(script_hashes, last_height, progress, schema_version) {
-        const ret = wasm.wasmharmonyclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    syncWithProgress(script_hashes, last_height, progress) {
+        const ret = wasm.wasmharmonyclient_syncWithProgress(this.__wbg_ptr, script_hashes, isLikeNone(last_height) ? 0x100000001 : (last_height) >>> 0, progress);
         return ret;
     }
     /**
@@ -2422,28 +2419,26 @@ export class WasmOramClient {
      * DPF/Harmony wrappers.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatch(script_hashes, db_id, schema_version) {
-        const ret = wasm.wasmoramclient_queryBatch(this.__wbg_ptr, script_hashes, db_id, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatch(script_hashes, db_id) {
+        const ret = wasm.wasmoramclient_queryBatch(this.__wbg_ptr, script_hashes, db_id);
         return ret;
     }
     /**
      * Low-level ORAM batch query padded to `paddedSlots`.
      *
      * The JS input contains only real script hashes. The native ORAM client
-     * appends explicit empty slots before sending `REQ_ORAM_LOOKUP`, so the
+     * appends explicit empty slots before sending `REQ_ORAM_LOOKUP_V2`, so the
      * TEE spends the same INDEX schedule without treating padding as keys.
      * The returned JSON array contains only the real input results.
      * @param {Uint8Array} script_hashes
      * @param {number} db_id
      * @param {number} padded_slots
-     * @param {number | null} [schema_version]
      * @returns {Promise<any>}
      */
-    queryBatchPadded(script_hashes, db_id, padded_slots, schema_version) {
-        const ret = wasm.wasmoramclient_queryBatchPadded(this.__wbg_ptr, script_hashes, db_id, padded_slots, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    queryBatchPadded(script_hashes, db_id, padded_slots) {
+        const ret = wasm.wasmoramclient_queryBatchPadded(this.__wbg_ptr, script_hashes, db_id, padded_slots);
         return ret;
     }
     /**
@@ -3120,11 +3115,6 @@ export class WasmSyncResult {
     }
     /**
      * Synced height — the tip height the final merged result reflects.
-     *
-     * For servers that don't publish a height (legacy Harmony without
-     * `REQ_GET_DB_CATALOG`), this is `0`. See `CLAUDE.md` →
-     * "HarmonyClient REQ_GET_DB_CATALOG with legacy fallback" for the
-     * upgrade path.
      * @returns {number}
      */
     get syncedHeight() {
@@ -3231,54 +3221,20 @@ export function bucketMerkleSha256(data) {
  * # Arguments
  * * `catalog` - Database catalog from server
  * * `last_synced_height` - Last synced height (0 or undefined for fresh sync)
- * * `schema_version` - DB schema of the script keys: 2 (HASH160, the
- *   default) or 3 (SHA-256). A plan never crosses schemas.
  *
  * # Returns
  * A WasmSyncPlan with steps to execute.
  * @param {WasmDatabaseCatalog} catalog
  * @param {number | null} [last_synced_height]
- * @param {number | null} [schema_version]
  * @returns {WasmSyncPlan}
  */
-export function computeSyncPlan(catalog, last_synced_height, schema_version) {
+export function computeSyncPlan(catalog, last_synced_height) {
     _assertClass(catalog, WasmDatabaseCatalog);
-    const ret = wasm.computeSyncPlan(catalog.__wbg_ptr, isLikeNone(last_synced_height) ? 0x100000001 : (last_synced_height) >>> 0, isLikeNone(schema_version) ? 0xFFFFFF : schema_version);
+    const ret = wasm.computeSyncPlan(catalog.__wbg_ptr, isLikeNone(last_synced_height) ? 0x100000001 : (last_synced_height) >>> 0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return WasmSyncPlan.__wrap(ret[0]);
-}
-
-/**
- * Compute fingerprint tag. Returns 8 bytes (LE).
- * @param {number} tag_seed_hi
- * @param {number} tag_seed_lo
- * @param {Uint8Array} script_hash
- * @returns {Uint8Array}
- */
-export function computeTag(tag_seed_hi, tag_seed_lo, script_hash) {
-    const ptr0 = passArray8ToWasm0(script_hash, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.computeTag(tag_seed_hi, tag_seed_lo, ptr0, len0);
-    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v2;
-}
-
-/**
- * Cuckoo hash a script hash.
- * @param {Uint8Array} script_hash
- * @param {number} key_hi
- * @param {number} key_lo
- * @param {number} num_bins
- * @returns {number}
- */
-export function cuckooHash(script_hash, key_hi, key_lo, num_bins) {
-    const ptr0 = passArray8ToWasm0(script_hash, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.cuckooHash(ptr0, len0, key_hi, key_lo, num_bins);
-    return ret >>> 0;
 }
 
 /**
@@ -3368,21 +3324,6 @@ export function deriveCuckooKey(master_seed_hi, master_seed_lo, group_id, hash_f
     var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v1;
-}
-
-/**
- * Derive 3 group indices for a script hash.
- * @param {Uint8Array} script_hash
- * @param {number} k
- * @returns {Uint32Array}
- */
-export function deriveGroups(script_hash, k) {
-    const ptr0 = passArray8ToWasm0(script_hash, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.deriveGroups(ptr0, len0, k);
-    var v2 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v2;
 }
 
 /**
@@ -4461,52 +4402,52 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 1056, function: Function { arguments: [NamedExternref("ErrorEvent")], shim_idx: 1057, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1055, function: Function { arguments: [NamedExternref("ErrorEvent")], shim_idx: 1056, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h453df02736a790bd, wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440);
             return ret;
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 1056, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1057, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1055, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1056, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h453df02736a790bd, wasm_bindgen__convert__closures_____invoke__h85e37cd8a2358440_1);
             return ret;
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 1247, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 1248, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 1238, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 1239, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__hf963a919017e64ab, wasm_bindgen__convert__closures_____invoke__hb3d3fb2a961454bc);
             return ret;
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 2552, function: Function { arguments: [], shim_idx: 2553, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2543, function: Function { arguments: [], shim_idx: 2544, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__had0219795ceaf493, wasm_bindgen__convert__closures_____invoke__h43ea7397fd5d8c56);
             return ret;
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 2594, function: Function { arguments: [Externref], shim_idx: 2595, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2585, function: Function { arguments: [Externref], shim_idx: 2586, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h59e68fbb7dc31ae4, wasm_bindgen__convert__closures_____invoke__h9cbd9712b7573ba7);
             return ret;
         },
         __wbindgen_cast_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 2757, function: Function { arguments: [], shim_idx: 2758, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2748, function: Function { arguments: [], shim_idx: 2749, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h16f414d9144c85a8, wasm_bindgen__convert__closures_____invoke__h43b42a0c750bcbc9);
             return ret;
         },
         __wbindgen_cast_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 2760, function: Function { arguments: [], shim_idx: 2761, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 2751, function: Function { arguments: [], shim_idx: 2752, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
             const ret = makeClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h31e72bac1b48cbd5, wasm_bindgen__convert__closures_____invoke__h847b169bacfd18ee);
             return ret;
         },
         __wbindgen_cast_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 3112, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 3113, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 3103, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 3104, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h857104e50f0317e6, wasm_bindgen__convert__closures_____invoke__h4d627d7b95cc2745);
             return ret;
         },
         __wbindgen_cast_0000000000000009: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 4148, function: Function { arguments: [], shim_idx: 4149, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 4139, function: Function { arguments: [], shim_idx: 4140, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h759d5c350e6c595f, wasm_bindgen__convert__closures_____invoke__h693c6af92e96858d);
             return ret;
         },
         __wbindgen_cast_000000000000000a: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { dtor_idx: 4157, function: Function { arguments: [Externref], shim_idx: 4158, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { dtor_idx: 4148, function: Function { arguments: [Externref], shim_idx: 4149, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen__closure__destroy__h0baaaf517d29d78d, wasm_bindgen__convert__closures_____invoke__h0cf6a122f9e45e86);
             return ret;
         },

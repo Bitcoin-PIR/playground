@@ -154,13 +154,13 @@ For OnionPIR, the wallet picks the endpoint manually.
 
 ## Server info / catalog
 
-Both servers respond to:
+The clients ask every server for:
 
 ```text
-REQ_GET_INFO      (0x01)  → RESP_INFO        (database parameters)
-REQ_GET_DB_CATALOG (0x02) → RESP_DB_CATALOG  (full per-DB catalog)
-REQ_PING          (0x00)  → RESP_PONG        (health check)
-REQ_ATTEST        (admin) → REPORT bytes     (see Attestation)
+REQ_GET_INFO_JSON     (0x03) → RESP_INFO_JSON      (server parameters)
+REQ_GET_DB_CATALOG_V2 (0x16) → RESP_DB_CATALOG_V2  (database catalog)
+REQ_PING              (0x00) → RESP_PONG           (health check)
+REQ_ATTEST            (0x05) → RESP_ATTEST         (see Attestation)
 ```
 
 The SDK fetches the catalog automatically as part of `connect()` /
@@ -171,9 +171,11 @@ const catalog = await client.fetchCatalog();
 console.log(catalog.toJson());
 ```
 
-The catalog lists every database the server hosts — typically the
-full UTXO snapshot at some height, plus a chain of delta databases
-covering blocks since.
+The catalog lists every database the server hosts, with its schema.
+Every production host serves one database: `db_id = 0`, the full UTXO
+snapshot of mainnet block 976,083. It is keyed by the 32-byte
+`SHA-256(scriptPubKey)`; the clients query that schema only and reject
+a catalog entry in any other.
 
 ## TLS termination
 

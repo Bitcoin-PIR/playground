@@ -22,7 +22,7 @@ TypeScript port of the protocol —
 playground installs that module at load time via the documented
 `globalThis.__onionpirWasmFactory` hook.
 
-Native Rust callers can use `pir-sdk-client::onion::OnionClient`
+Native Rust callers can use `pir_sdk_client::OnionClient`
 behind the `onion` cargo feature.
 </Callout>
 
@@ -46,10 +46,17 @@ behind the `onion` cargo feature.
         │      enc(answer)                             │
         │◄─────────────────────────────────────────────│
         │                                              │
-        │  (3) Merkle sibling + tree-top queries       │
-        │      (per-bin proof)                         │
+        │  (3) Merkle tree-top fetch                   │
+        │      (the proofs are inside the answers)     │
         ├──────────────────► ◄─────────────────────────│
 ```
+
+A single-address lookup on a fresh connection is six request/response
+rounds: two info rounds (server info and the database catalog), the
+key registration, one INDEX round, one CHUNK round and the tree-top
+fetch. Attestation, the sealed-channel handshake, the operator
+identity check, the database proof and credits add their own frames
+when they are configured.
 
 ## Database layout
 
@@ -59,11 +66,16 @@ linear table** the server iterates homomorphically. Within a group,
 the OnionPIR ciphertext encodes the target row; the server emits a
 ciphertext whose plaintext is the row contents.
 
+Every plaintext the server returns — an INDEX bin or a packed CHUNK
+entry — is `payload || path`: its last `8 × 32 = 256` bytes are the
+sibling hashes of the bottom 8 levels of the Merkle tree that commits
+to it. A decrypted bin therefore carries its own proof; see
+[Merkle verification](#merkle-verification).
+
 ## Phase 1: register keys
 
 Before queries, the client uploads its public-key material:
 
-- The BFV public key (for the homomorphic encryption).
 - The Galois keys (for the rotation operations the server uses to
   pack the response).
 - The GSW-encoded secret-key bits (for the FHE expansion step).
@@ -77,61 +89,88 @@ next query — but you'll pay the latency.
 
 ### Group selection
 
-Same PBC mechanic as DPF: the script hash derives 3 candidate groups,
-the planner picks one. The cuckoo position within the chosen group is
-encrypted in the query.
+Same PBC mechanic as DPF: the script hash (the 32-byte SHA-256 of the
+scriptPubKey) derives 3 candidate groups, the planner picks one. The
+cuckoo position within the chosen group is encrypted in the query.
 
-### Frame
+### Frames
 
-The OnionPIR per-query frame carries one ciphertext per probed bin.
-Because OnionPIR doesn't batch within a frame the way DPF/Harmony do,
-the wire shape is different — a multi-script-hash sync issues
-multiple independent per-script-hash query frames, **pipelined** but
-not batched.
+| Code   | Request                    | Response                     |
+| ------ | -------------------------- | ---------------------------- |
+| `0x50` | `REQ_REGISTER_KEYS`        | `RESP_KEYS_ACK`              |
+| `0x51` | `REQ_ONIONPIR_INDEX_QUERY` | `RESP_ONIONPIR_INDEX_RESULT` |
+| `0x52` | `REQ_ONIONPIR_CHUNK_QUERY` | `RESP_ONIONPIR_CHUNK_RESULT` |
 
-The wire still respects the [four
-invariants](/docs/privacy/invariants):
+An INDEX or CHUNK round is one frame that carries the FHE queries of
+every group:
 
-- Two cuckoo positions probed per INDEX query → 2 frames per query.
+```text
+REQ_ONIONPIR_INDEX_QUERY (0x51) / REQ_ONIONPIR_CHUNK_QUERY (0x52)
+  + 2B round_id
+  + 1B query count
+  + per query: 4B u32 len, ciphertext bytes
+  + (optional trailing db_id byte, only when non-zero)
+```
+
+- **INDEX round.** Two queries for each of the K = 75 groups, one per
+  cuckoo position (`INDEX_CUCKOO_NUM_HASHES = 2`). A group without a
+  real script hash queries random bins.
+- **CHUNK round.** One query for each of the K_CHUNK = 80 groups. A
+  group without a real chunk queries a random bin.
+
+The wire respects the [invariants](/docs/privacy/invariants):
+
+- Both cuckoo positions are queried and decrypted for every INDEX
+  lookup, whatever the first one holds.
 - A CHUNK round always follows the INDEX phase, even for not-found
-  (one fully synthetic empty round substitutes).
-- The Merkle phase emits per-bin sibling queries unconditionally.
+  (one fully synthetic round substitutes).
+- Verification sends nothing per query: the proofs are inside the
+  bins the two rounds already fetched.
 
-## Phase 3: Merkle proof
+## Merkle verification
 
-OnionPIR publishes a per-bin Merkle commitment at arity 120, split
-into two trees per group:
+OnionPIR commits to its plaintexts with binary Merkle trees:
 
-- **INDEX tree** — covers every INDEX bin in the group.
-- **DATA tree** — covers every CHUNK bin in the group.
+- **INDEX trees** — one per PBC group (75), over that group's cuckoo
+  bins. A leaf hash binds the group, the bin index and the bin's
+  payload.
+- **DATA tree** — one tree over all packed CHUNK entries. A leaf hash
+  binds the entry id and the entry's payload.
 
-The variants are:
+One `super_root` commits to the roots of all of these trees.
 
-| Code   | Request                                | Response                                |
-| ------ | -------------------------------------- | --------------------------------------- |
-| `0x53` | `REQ_ONIONPIR_MERKLE_INDEX_SIBLING`    | `RESP_ONIONPIR_MERKLE_INDEX_SIBLING`    |
-| `0x54` | `REQ_ONIONPIR_MERKLE_INDEX_TREE_TOP`   | `RESP_ONIONPIR_MERKLE_INDEX_TREE_TOP`   |
-| `0x55` | `REQ_ONIONPIR_MERKLE_DATA_SIBLING`     | `RESP_ONIONPIR_MERKLE_DATA_SIBLING`     |
-| `0x56` | `REQ_ONIONPIR_MERKLE_DATA_TREE_TOP`    | `RESP_ONIONPIR_MERKLE_DATA_TREE_TOP`    |
+Because every bin ends in the sibling hashes of its bottom 8 levels,
+the INDEX and CHUNK rounds are also the proof. The client hashes the
+payload of each decrypted bin into its leaf, folds the 8 in-bin
+siblings, and compares the result with the matching level-8 node of
+the tree. Those level-8 nodes are the **tree-tops**:
 
-The sibling-batch queries use a 6-hash sibling cuckoo
-(`ONIONPIR_MERKLE_SIBLING_CUCKOO_NUM_HASHES = 6`) with `group_size =
-1` — denser than the per-bucket Merkle scheme used by DPF/Harmony, to
-keep the per-query proof small.
+| Code   | Request                              | Response                              |
+| ------ | ------------------------------------ | ------------------------------------- |
+| `0x54` | `REQ_ONIONPIR_MERKLE_INDEX_TREE_TOP` | `RESP_ONIONPIR_MERKLE_INDEX_TREE_TOP` |
 
-Even for an all-not-found batch, the Merkle verifier (`verify_sub_tree`
-/ `verifySubTree`) emits at least one all-dummy DATA sibling pass to
-preserve [Invariant 2](/docs/privacy/invariants).
+The response is one blob with the level-8 nodes of every tree (the
+INDEX trees first, then the DATA tree). The client fetches it once
+per connection and database, recomputes every root and the
+`super_root` from it, and accepts it only if that matches the
+`super_root` it trusts: the one from the verified
+database proof (`REQ_GET_DB_PROOF_V2`) when there is one,
+otherwise the one the server advertises.
+
+There are no sibling rounds, so the verification traffic is the same
+whatever the batch found. `0x56`
+(`REQ_ONIONPIR_MERKLE_DATA_TREE_TOP`) names the same blob; the
+clients request it with `0x54`.
 
 ## OnionPIR-specific operations
 
 These cost more than the DPF/Harmony equivalents — they're the FHE
 overhead:
 
-- **Initial key registration.** First-time setup adds a few hundred
-  KB to a few MB of upload, depending on parameter set.
-- **Per-query ciphertext.** Each INDEX/CHUNK ciphertext is ~tens of
-  KB.
+- **Initial key registration.** The first query on a connection
+  uploads the Galois and GSW keys.
+- **Per-query ciphertext.** Every group of an INDEX or CHUNK round is
+  a ciphertext up and a ciphertext down.
 - **Server compute.** The server runs homomorphic operations across
   the full group's plaintext; this is the slow path.
 
@@ -149,18 +188,19 @@ indistinguishable from uniform under the LWE assumption.
 The [five invariants](/docs/privacy/invariants) hold for OnionPIR
 too. The relevant code paths are:
 
-- Two-cuckoo-position INDEX probing → `pir-sdk-client/src/onion.rs`'s
-  `items_from_trace`.
+- Two-cuckoo-position INDEX probing → `query_index_level` (Rust) and
+  `queryBatch` (standalone TS) query both bins of every group and
+  verify both.
 - CHUNK round-presence padding → `query_chunk_level` (Rust) and
   `queryBatch` (standalone TS) substitute a single empty round
   (`chunkRounds = [[]]`) when the batch is all-not-found.
-- INDEX Merkle group-symmetry → the standalone TS client uses a
-  per-group Merkle layer with ARITY=120; the per-group placement is
-  structurally trivial regardless of input.
+- INDEX Merkle group-symmetry → the Merkle leaves are the bins of the
+  INDEX round itself, placed by the PBC planner; there is no separate
+  Merkle query to place.
 
 <Callout title="OnionPIR queryBatch verifies Merkle inline">
 Like the WASM clients, the standalone-TS `OnionPirWebClient.queryBatch`
-verifies the per-group Merkle proofs before it returns. Each result
+verifies the in-bin Merkle paths before it returns. Each result
 carries `merkleVerified`; a result whose proof fails keeps its entries
 with `merkleVerified: false`.
 </Callout>
@@ -168,11 +208,13 @@ with `merkleVerified: false`.
 ## Implementation reference
 
 - Standalone TS: [`web/src/onionpir_client.ts`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/web/src/onionpir_client.ts)
-- Rust client: [`pir-sdk-client/src/onion.rs`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/pir-sdk-client/src/onion.rs)
+- Rust client: [`crates/sdk/client/src/onion/`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/tree/main/crates/sdk/client/src/onion)
   (feature `onion`)
 - OnionPIRv2 core: [`OnionPIRv2-fork`](https://github.com/Bitcoin-PIR/OnionPIRv2-fork)
-- Per-group Merkle: `onion_merkle::verify_sub_tree` (Rust) /
-  `verifySubTree` (standalone TS)
+- In-bin Merkle: `pir_core::onion_merkle_v3` and
+  `onion_merkle::verify_onion_merkle_batch` (Rust) /
+  [`web/src/onion-merkle-v3.ts`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/web/src/onion-merkle-v3.ts)
+  and `verifyInBin` (standalone TS)
 
 ## Where to go next
 

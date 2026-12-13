@@ -13,7 +13,7 @@ these addresses, what UTXOs do you see?"
 In the standard Electrum protocol, that's roughly:
 
 ```text
-client → server: blockchain.scripthash.subscribe <hash160(scriptPubKey)>
+client → server: blockchain.scripthash.subscribe <sha256(scriptPubKey), byte-reversed>
 server → client: [list of UTXOs, txid+vout+amount]
 ```
 
@@ -54,8 +54,9 @@ neither can guess the row from its share of the query.
 
 Bitcoin PIR specialises this for the wallet use case:
 
-- The database is the **UTXO set**, indexed by `HASH160(scriptPubKey)`
-  (i.e. script hashes — the same key Electrum uses).
+- The database is the **UTXO set**, indexed by the 32-byte
+  `SHA-256(scriptPubKey)` (the script hash; Electrum's scripthash is
+  the same hash with its bytes reversed).
 - The query is a single script hash; the answer is the UTXO list.
 - The protocol enforces **batch queries** and **deterministic
   padding** so that a wallet syncing many addresses at once doesn't
@@ -91,7 +92,7 @@ The visible cost:
   K-padded to fixed sizes.
 - Initial sync latency on the order of seconds (HarmonyPIR's offline
   phase is a few seconds; subsequent queries amortise).
-- A WASM module to load in the browser (~1 MB).
+- A WASM module to load in the browser.
 
 The invisible cost:
 

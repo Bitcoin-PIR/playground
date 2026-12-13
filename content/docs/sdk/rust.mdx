@@ -84,10 +84,14 @@ async fn main() -> anyhow::Result<()> {
 
     client.connect().await?;
 
+    // A script hash is SHA-256(scriptPubKey), 32 bytes. This one is the
+    // P2PKH script of 1D4HSHPJxoPLqiBNFNarz34dcWPLvpiaeb
+    // (76a91484407a2fe50de7b97ef1a80613b41d06af8fa38788ac).
     let script_hashes = vec![
-        [0x86, 0xee, 0x42, 0x29, 0x80, 0x4e, 0x21, 0x42,
-         0x8e, 0x32, 0x6f, 0x9d, 0xd2, 0xb2, 0x07, 0x90,
-         0xbc, 0xcb, 0xe9, 0x6a],
+        [0x67, 0xbf, 0x47, 0x6f, 0x52, 0x98, 0xe0, 0x49,
+         0xe1, 0x61, 0xc2, 0x1f, 0xcf, 0x1e, 0x1e, 0x46,
+         0x6c, 0x80, 0xa2, 0x49, 0x69, 0x66, 0x08, 0xed,
+         0x6e, 0x26, 0xd2, 0xd4, 0x5c, 0x15, 0x43, 0x75],
     ];
 
     let result = client.sync(&script_hashes, None).await?;
@@ -119,7 +123,7 @@ be backend-agnostic can program against the trait:
 ```rust
 use pir_sdk_client::{PirClient, dpf::DpfClient, harmony::HarmonyClient};
 
-async fn run_sync<C: PirClient>(client: &mut C, hashes: &[[u8; 20]]) -> ... {
+async fn run_sync<C: PirClient>(client: &mut C, hashes: &[[u8; 32]]) -> ... {
     client.connect().await?;
     client.sync(hashes, None).await
 }

@@ -83,12 +83,14 @@ no-op.
 
 ```ts
 client.sync(
-  scriptHashes: Uint8Array,        // packed 20*N bytes
+  scriptHashes: Uint8Array,        // packed 32*N bytes
   lastHeight: null,                // always a full sync
 ): Promise<WasmSyncResult>
 ```
 
-- `scriptHashes` is concatenated 20-byte HASH160s.
+- `scriptHashes` is the script hashes back to back: 32 bytes each,
+  `SHA-256(scriptPubKey)` in digest order. A length that is not a
+  multiple of 32 is rejected.
 - `lastHeight` must be `null`. The client keeps no previous results, so
   `sync()` always runs a full sync: the newest full snapshot, then any
   delta chain up to the tip. A height is rejected before anything is

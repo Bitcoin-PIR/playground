@@ -234,100 +234,12 @@ export const PIR1_PIN: ServerAttestPin = {
  * must first verify in WASM, then match these exact values before the frontend
  * marks the DB/MuHash binding as verified.
  */
-export const DELTA_940611_948454_DB_PROOF_PIN: DatabaseProofPin = {
-  dbId: 1,
-  buildKind: 'delta',
-  fromHeight: 940611,
-  height: 948454,
-  fromBlockHashHex:
-    '000000000000000000002c41243b3d74d135942031ef15f547bca1ce8f85eb99',
-  fromMuhashHex:
-    'aebb29df12e045ef5279036263aba3b8f8e9e816e05b04a58f57e63b3b25756b',
-  blockHashHex:
-    '00000000000000000001ef683c02c383315db7e917c69d20f79e05985560a4e4',
-  muhashHex:
-    'cf4fc1f1dd400622a5b6f39eca7f764a30570c30cc668e04f00e8a3356c2a2ee',
-  bucketSuperRootHex:
-    'e2ba2eee6788424309a95f771893d5401cc8e3ceec6188dc2708900e211a910a',
-  onionSuperRootHex:
-    'f86baa3966a61cdcd70d8c0ad9bed233f591806eb351db2ae35ac0192a3fe997',
-  paramsHashHex:
-    '2b3e488c04433ed8bd293fd3adab72b49bf52346b81160365486d76f9b4d4e39',
-  networkMagicHex: 'f9beb4d9',
-  builderBinarySha256Hex:
-    '34a677847b9be6580385c73f163279c81561772f8d3ad782d0ca08f1c01fad4a',
-  builderGitCommit: '01e8db91d76037cd5562fce85c40e832ad156431',
-  description:
-    'delta_940611_948454: Bitcoin Core MuHash and PIR Merkle roots from the SEV-SNP attested builder',
-};
 
-export const MAINNET_948454_ORAM_SOURCE_DB_PROOF_PIN: DatabaseProofPin = {
-  dbId: 0,
-  buildKind: 'snapshot',
-  fromHeight: 0,
-  height: 948454,
-  fromBlockHashHex:
-    '0000000000000000000000000000000000000000000000000000000000000000',
-  blockHashHex:
-    '00000000000000000001ef683c02c383315db7e917c69d20f79e05985560a4e4',
-  muhashHex:
-    'cf4fc1f1dd400622a5b6f39eca7f764a30570c30cc668e04f00e8a3356c2a2ee',
-  bucketSuperRootHex:
-    '45def9b3c191cd28e630dae51f32d3e2f85f4d8ccf38c0712a23136967f2ec0b',
-  onionSuperRootHex:
-    'e83efa5730c47b94e8e6af09b1cb76a9e006634645fd39c939bd7b8ea554f8b4',
-  paramsHashHex:
-    'ac364eb24e24ba025e2dcfdd50b9ccf65ffd556488afc076b70b557084c5318e',
-  networkMagicHex: 'f9beb4d9',
-  builderBinarySha256Hex:
-    'd4da29807e806c8a16eec94b86119bd16df7805a66fa4ff1c187a26832a36427',
-  builderGitCommit: 'b692aec18b9c20ac92cb9fe22588e96ff96ad27d',
-  description:
-    'historical mainnet_948454 v1 database roots; retained for DB-proof compatibility, never sufficient for paid ORAM source verification',
-};
-
-/** The same verified snapshot database bundle, named for the DPF/Harmony
- * query-root flow rather than its additional use as the direct-ORAM source. */
-export const MAINNET_948454_DB_PROOF_PIN: DatabaseProofPin = {
-  ...MAINNET_948454_ORAM_SOURCE_DB_PROOF_PIN,
-  description:
-    'mainnet_948454 full snapshot: Bitcoin Core MuHash and PIR Merkle roots from the SEV-SNP attested builder',
-};
-
-export const PRODUCTION_DB_PROOF_PINS: DatabaseProofPin[] = [
-  MAINNET_948454_DB_PROOF_PIN,
-  DELTA_940611_948454_DB_PROOF_PIN,
-];
-
-/** Native 7680-byte OnionPIR D2 snapshot served by pir1 (`mainnet_976083_d2_7680_da75f16_20261211`). */
-const MAINNET_976083_7680_DB_PROOF_V2_PIN: DatabaseProofPin = {
-  dbId: 0,
-  buildKind: 'snapshot',
-  fromHeight: 0,
-  height: 976083,
-  fromBlockHashHex: '0000000000000000000000000000000000000000000000000000000000000000',
-  blockHashHex: '000000000000000000020655834cd975ec2b84b30a0e9c0fc95c93fd189e8161',
-  muhashHex: '0537e033ab26f2b9ad2058fd146d6bc418be890f660ad98f4398b6cbfa2f116f',
-  bucketSuperRootHex: '07ddba5b2d7944232253010ad69ee26860ea80a902dcbae2f10e9748739b7b0e',
-  onionSuperRootHex: '55dd99922d035fb9270d14ba04e4b2758e3789b691cd746a3cb07a71a8237287',
-  paramsHashHex: 'b364277a0e6651fff69941a3f38fa0ab25cd45764f1310714306adcef3099c3d',
-  networkMagicHex: 'f9beb4d9',
-  builderBinarySha256Hex: '88be00e3d349d58716be78b64f6715ad88d0a9dbddc7b5454b463082e1f047e6',
-  builderGitCommit: 'da75f1612387dc89e155ec723e664989c31a0b6d',
-  onionEntrySize: 7_680,
-  proofVersion: 2,
-  onionTotalPackedEntries: 407_104,
-  onionIndexBinsPerTable: 4_512,
-  onionChunkBinsPerTable: 16_348,
-  onionIndexSlotsPerBin: 512,
-  onionIndexSlotSize: 15,
-  description: 'mainnet_976083 native full-build v2 snapshot (7680-byte OnionPIR bins)',
-};
-
-/** DB V3 snapshot of the same UTXO set, which pir1 serves as db 1 beside the DB V2 one
- * (`mainnet_976083_v3_8611f3f_20261212`): 32-byte script keys, OnionPIR Merkle paths in the bins. */
+/** The production database of every host: the DB V3 snapshot of mainnet 976,083
+ * (`mainnet_976083_v3_8611f3f_20261212`), db 0. 32-byte SHA-256 script keys, OnionPIR
+ * Merkle paths in the bins. */
 const MAINNET_976083_V3_DB_PROOF_PIN: DatabaseProofPin = {
-  dbId: 1,
+  dbId: 0,
   buildKind: 'snapshot',
   fromHeight: 0,
   height: 976083,
@@ -350,25 +262,11 @@ const MAINNET_976083_V3_DB_PROOF_PIN: DatabaseProofPin = {
   description: 'mainnet_976083 native full-build DB V3 snapshot (7680-byte OnionPIR bins, in-bin Merkle paths)',
 };
 
-/** The same DB V3 snapshot where it is a server's only database, db 0. */
-const MAINNET_976083_V3_DB0_PROOF_PIN: DatabaseProofPin = { ...MAINNET_976083_V3_DB_PROOF_PIN, dbId: 0 };
+/** The database DPF and Harmony query: both servers of the pair hold it. */
+export const PRODUCTION_ONION_DB_PROOF_V2_PINS: DatabaseProofPin[] = [MAINNET_976083_V3_DB_PROOF_PIN];
 
-// A server lists either the DB V2 snapshot as db 0 with the DB V3 one as db 1,
-// or the DB V3 snapshot alone as db 0. `pinsForCatalog` picks, per listed
-// database, the pin of its db id and schema, so one list covers both.
-
-/** The database DPF and Harmony query, which both servers of the pair hold: db 0. */
-export const PRODUCTION_ONION_DB_PROOF_V2_PINS: DatabaseProofPin[] = [
-  MAINNET_976083_7680_DB_PROOF_V2_PIN,
-  MAINNET_976083_V3_DB0_PROOF_PIN,
-];
-
-/** The databases of pir1 that OnionPIR can query. */
-export const PRODUCTION_ONIONPIR_DB_PROOF_PINS: DatabaseProofPin[] = [
-  MAINNET_976083_7680_DB_PROOF_V2_PIN,
-  MAINNET_976083_V3_DB_PROOF_PIN,
-  MAINNET_976083_V3_DB0_PROOF_PIN,
-];
+/** The database of pir1 that OnionPIR queries. */
+export const PRODUCTION_ONIONPIR_DB_PROOF_PINS: DatabaseProofPin[] = [MAINNET_976083_V3_DB_PROOF_PIN];
 
 /** The Direct ORAM host's one database: the DB V3 snapshot, whose inputs its measured startup rebuilds from. */
-export const PRODUCTION_ORAM_DB_PROOF_V2_PINS: DatabaseProofPin[] = [MAINNET_976083_V3_DB0_PROOF_PIN];
+export const PRODUCTION_ORAM_DB_PROOF_V2_PINS: DatabaseProofPin[] = [MAINNET_976083_V3_DB_PROOF_PIN];
