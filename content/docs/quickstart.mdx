@@ -84,22 +84,26 @@ endpoints](/docs/operations/endpoints) for the wire contract.
 
 ## 4. Run a query
 
-The SDK takes a packed `Uint8Array` of script hashes: 20 bytes each,
-back to back. (Script hashes are the same `HASH160(scriptPubKey)`
-that Electrum uses. The SDK doesn't impose a particular wallet stack
-— derive the hashes however you already do.)
+The SDK takes a packed `Uint8Array` of script hashes: 32 bytes each,
+back to back. A script hash is `SHA-256(scriptPubKey)` — the hash
+Electrum's scripthash is built from (Electrum reverses its bytes; the
+SDK takes them in digest order). The SDK doesn't impose a particular
+wallet stack — derive the scriptPubKeys however you already do.
 
 ```ts
-// Example: a single script hash. In a real wallet this would be
+// Example: a single scriptPubKey (the P2PKH script of
+// 1D4HSHPJxoPLqiBNFNarz34dcWPLvpiaeb). In a real wallet this would be
 // every address derived from your xpub (or, for a watch-only setup,
 // every address the user pasted in).
-const scriptHash = new Uint8Array([
-  0x86, 0xee, 0x42, 0x29, 0x80, 0x4e, 0x21, 0x42,
-  0x8e, 0x32, 0x6f, 0x9d, 0xd2, 0xb2, 0x07, 0x90,
-  0xbc, 0xcb, 0xe9, 0x6a,
-]);
+const scriptPubKey = Uint8Array.from(
+  '76a91484407a2fe50de7b97ef1a80613b41d06af8fa38788ac'
+    .match(/../g)!.map((byte) => parseInt(byte, 16)),
+);
+const scriptHash = new Uint8Array(
+  await crypto.subtle.digest('SHA-256', scriptPubKey),
+);
 
-// Pack N script hashes into one Uint8Array (20*N bytes).
+// Pack N script hashes into one Uint8Array (32*N bytes).
 const packed = scriptHash;
 
 // `null`: `sync()` always runs a full sync (the newest snapshot plus
@@ -140,8 +144,6 @@ That's the full flow. Three things to call out:
   failed. The data is **untrusted**; treat the slot as if it returned
   nothing, log it, and surface a wallet-side warning.
 - `sync.syncedHeight` tells you the block height the result reflects.
-  Persist it and pass it as the second argument on the next call to
-  fetch only the delta.
 
 ## 5. Verify privacy (optional but recommended)
 
@@ -201,8 +203,8 @@ before the next query.
   explorer](/explorer) and run the same query — every frame is
   decoded and the [four privacy
   invariants](/docs/privacy/invariants) are checked live.
-- **Persist sync state.** The `WasmSyncResult.syncedHeight` is the
-  only state you need to round-trip across sessions; the SDK itself
-  is stateless on the DPF path.
+- **Sync state.** The SDK is stateless on the DPF path: every
+  `sync()` is a full sync, and `WasmSyncResult.syncedHeight` says which
+  block height it reflects.
 - **Handle errors.** See [Troubleshooting](/docs/troubleshooting) for
   the common failure modes and what they mean.

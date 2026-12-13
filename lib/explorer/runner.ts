@@ -14,12 +14,7 @@ import { loadWasm } from '@/lib/wasm-loader';
 import { PIR1_URL, PIR2_URL, HINT_URL, QUERY_URL } from '@/lib/endpoints';
 import { ensureOnionWasmFactory } from '@/lib/playground-clients';
 import { FrameTap, type CapturedFrame } from './frame-tap';
-import { addressToScriptPubKey, scriptKeysForSchema } from '@vendor/web/hash';
-import {
-  catalogSchemaVersion,
-  databaseCatalogFromWasmJson,
-  type DatabaseCatalog,
-} from '@vendor/web/server-info';
+import { addressToScriptPubKey, scriptKeys } from '@vendor/web/hash';
 import { OnionPirWebClient } from '@vendor/web/onionpir_client';
 
 // ─── Backend tag ─────────────────────────────────────────────────────────────
@@ -43,9 +38,7 @@ export interface QueryRun {
 
 /**
  * Convert a Bitcoin address OR a raw scriptPubKey hex into scriptPubKey hex.
- * The PIR key is derived from it once the catalog says which schema database
- * 0 has (`scriptKeyForDb0`): a hash of the script cannot be turned into the
- * other schema's hash, so a bare script hash is not accepted.
+ * Plain hex is always read as a scriptPubKey, never as a script key.
  */
 export function deriveScriptPubKeyHex(input: string): string {
   const trimmed = input.trim();
@@ -61,16 +54,10 @@ export function deriveScriptPubKeyHex(input: string): string {
   throw new Error('Not a recognised Bitcoin address or scriptPubKey hex');
 }
 
-/** The key the script is looked up under in database 0, and that database's
- * schema: SHA-256 of the scriptPubKey for DB V3, HASH160 for DB V2. */
-function scriptKeyForDb0(
-  catalog: DatabaseCatalog | null,
-  spkHex: string,
-): { key: Uint8Array; schema: 2 | 3 } {
-  const db = catalog?.databases.find((entry) => entry.dbId === 0);
-  if (!db) throw new Error('The server lists no database 0');
-  const schema = catalogSchemaVersion(db);
-  return { key: scriptKeysForSchema([spkHex], schema)[0], schema };
+/** The key the script is looked up under: the 32-byte SHA-256 of the
+ * scriptPubKey. */
+function scriptKey(spkHex: string): Uint8Array {
+  return scriptKeys([spkHex])[0];
 }
 
 // ─── DPF runner ──────────────────────────────────────────────────────────────
@@ -85,12 +72,11 @@ async function runDpf(tap: FrameTap, spkHex: string): Promise<QueryRun> {
     // ciphertext (opaque to our wire inspection). To make the invariants
     // observable in the explorer, we leave the channel in cleartext.
     await client.connect();
-    const catalog = await client.fetchCatalog();
-    const { key, schema } = scriptKeyForDb0(databaseCatalogFromWasmJson(catalog.toJson()), spkHex);
+    await client.fetchCatalog();
     // `queryBatch` verifies Merkle internally on the wasm-bindgen
     // DPF/Harmony clients — the returned `merkleVerified` is a real verdict.
     // OnionPIR's `queryBatch` does the same (see runOnion below).
-    const results = await client.queryBatch(key, 0, schema);
+    const results = await client.queryBatch(scriptKey(spkHex), 0);
     const found = Array.isArray(results) && results.length > 0 && results[0] !== null;
     let outcome: string;
     if (found) {
@@ -120,7 +106,6 @@ async function runHarmony(tap: FrameTap, spkHex: string): Promise<QueryRun> {
     // Same channel rationale as DPF — leave cleartext for observability.
     await client.connect();
     const catalog = await client.fetchCatalog();
-    const { key, schema } = scriptKeyForDb0(databaseCatalogFromWasmJson(catalog.toJson()), spkHex);
     // The HarmonyPIR client needs main-DB hints before issuing queries.
     // `fetchHintsWithProgress` pulls them; total ≈ index_k + chunk_k = 155.
     try {
@@ -131,7 +116,7 @@ async function runHarmony(tap: FrameTap, spkHex: string): Promise<QueryRun> {
       // truly missing.
     }
     // Same Merkle-verifies-inline note as DPF above.
-    const results = await client.queryBatch(key, 0, schema);
+    const results = await client.queryBatch(scriptKey(spkHex), 0);
     const found = Array.isArray(results) && results.length > 0 && results[0] !== null;
     let outcome: string;
     if (found) {
@@ -165,12 +150,12 @@ async function runOnion(tap: FrameTap, spkHex: string): Promise<QueryRun> {
   const client = new OnionPirWebClient({ serverUrl: PIR1_URL });
   try {
     await client.connect();
-    const { key } = scriptKeyForDb0(client.getCatalog(), spkHex);
-    const results = await client.queryBatch([key], undefined, 0);
+    const results = await client.queryBatch([scriptKey(spkHex)], undefined, 0);
     const found = Array.isArray(results) && results.length > 0 && !!results[0];
 
-    // `queryBatch` verifies the per-bin Merkle proofs (the FHE sibling
-    // rounds are part of the capture) and each result carries its verdict.
+    // `queryBatch` verifies the Merkle path each fetched bin carries (the
+    // tree-top fetch is part of the capture) and each result carries its
+    // verdict.
     const verified = results.filter((r): r is NonNullable<typeof r> => !!r);
     const merkleVerdict: 'pass' | 'fail' | 'n/a' =
       verified.length === 0 ? 'n/a' : verified.every((r) => r.merkleVerified === true) ? 'pass' : 'fail';

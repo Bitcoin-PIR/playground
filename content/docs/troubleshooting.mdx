@@ -73,9 +73,11 @@ A wallet UI should:
 If your address is not in the result and you expect it to be:
 
 - **Confirm the script hash derivation.** The SDK takes
-  `HASH160(scriptPubKey)`. For BIP86 (P2TR), this is the *tweaked*
-  pubkey's HASH160, not the raw HASH160. For BIP84 (P2WPKH), it's
-  `HASH160(redeem_script)`. Easy place to get wrong.
+  `SHA-256(scriptPubKey)`: 32 bytes, in digest order. Hash the whole
+  scriptPubKey (opcodes and pushes included), not the 20-byte key
+  hash inside a P2WPKH script or the 32-byte output key inside a P2TR
+  script, and do not reverse the bytes the way an Electrum scripthash
+  is written. Easy place to get wrong.
 - **Confirm the height.** A fresh address that received funds in
   block 900,001 won't be visible until the snapshot covering that
   height is published. Check `syncResult.syncedHeight` against the
@@ -192,7 +194,7 @@ asyncWebAssembly: true }`.
 
 ### Large bundle size
 
-The WASM module is ~1 MB compressed. To reduce:
+The WASM module is several megabytes. To reduce:
 
 - Code-split the SDK so it only loads on the wallet-sync screen.
 - For browsers that only need DPF, build the WASM with the `dpf-only`
@@ -203,10 +205,8 @@ The WASM module is ~1 MB compressed. To reduce:
 
 ### Sync takes seconds for a single address
 
-This is normal for a fresh sync — the full snapshot is ~hundreds of
-MBs of cuckoo tables on the server, and a single DPF round still has
-to evaluate against the whole database. Subsequent delta syncs are
-much faster.
+This is normal: a single DPF round has to evaluate against the whole
+database, however few addresses are in the batch.
 
 For long-lived sessions, switch to [HarmonyPIR](/docs/protocol/harmonypir)
 — after the offline phase, each query amortises to milliseconds.

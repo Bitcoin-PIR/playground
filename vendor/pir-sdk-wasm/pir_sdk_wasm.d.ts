@@ -471,11 +471,16 @@ export class WasmDatabaseCatalog {
      *       "chunkBins": 1500000,
      *       "indexK": 75,
      *       "chunkK": 80,
-     *       "tagSeed": "0x123456789abcdef0"
+     *       "tagSeed": "0x123456789abcdef0",
+     *       "schemaVersion": 3
      *     }
      *   ]
      * }
      * ```
+     *
+     * Every entry must state `schemaVersion: 3` (32-byte script hashes,
+     * 8-byte tags); an entry without it, or with another schema, is an
+     * error.
      */
     static fromJson(json: any): WasmDatabaseCatalog;
     /**
@@ -689,7 +694,7 @@ export class WasmDpfClient {
      * (not found) or a `QueryResult` JSON object (see
      * `WasmQueryResult.toJson()` for the shape).
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
     /**
      * Query with inspector state: like `queryBatch`, verified the same way,
      * but every slot is a non-null [`WasmQueryResult`] carrying the bins
@@ -701,7 +706,7 @@ export class WasmDpfClient {
      * CHUNK groups), including when most queries are not-found — the
      * wire-level batch is unchanged.
      */
-    queryBatchVerified(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
+    queryBatchVerified(script_hashes: Uint8Array, db_id: number): Promise<any>;
     /**
      * Install a [`WasmAtomicMetrics`] recorder. All subsequent
      * connect / disconnect / byte / query-lifecycle events are
@@ -729,13 +734,13 @@ export class WasmDpfClient {
      * corresponds to the i-th script hash in the packed input.
      *
      * # Arguments
-     * * `script_hashes` — packed `Uint8Array` of length `20 * N`
+     * * `script_hashes` — packed `Uint8Array` of length `32 * N`
      * * `last_height` — must be `null`/`undefined`: the client keeps no
      *   previous results, so it always syncs from the best full snapshot.
      *   A height is rejected before anything is sent (a delta chain only
      *   carries changes and needs the previous results to apply them to)
      */
-    sync(script_hashes: Uint8Array, last_height?: number | null, schema_version?: number | null): Promise<WasmSyncResult>;
+    sync(script_hashes: Uint8Array, last_height?: number | null): Promise<WasmSyncResult>;
     /**
      * Run an end-to-end sync, firing progress events to the given JS
      * callback for every step transition.
@@ -749,7 +754,7 @@ export class WasmDpfClient {
      * Callback exceptions are swallowed — a broken progress sink must
      * not take the sync down.
      */
-    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function, schema_version?: number | null): Promise<WasmSyncResult>;
+    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function): Promise<WasmSyncResult>;
     /**
      * Wrap both server connections with the encrypted-channel
      * transport.
@@ -1005,7 +1010,7 @@ export class WasmHarmonyClient {
      * Low-level: query a single database by `db_id`. See
      * [`WasmDpfClient::query_batch`].
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
     /**
      * Query with inspector state. See
      * [`WasmDpfClient::query_batch_verified`].
@@ -1014,7 +1019,7 @@ export class WasmHarmonyClient {
      * CHUNK groups) — padding lives in the native `HarmonyClient` query
      * path that this wrapper delegates to.
      */
-    queryBatchVerified(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
+    queryBatchVerified(script_hashes: Uint8Array, db_id: number): Promise<any>;
     /**
      * Serialise the currently-loaded hint state to a self-describing
      * binary blob. Returns a fresh `Uint8Array`, or `null` if no hints
@@ -1074,14 +1079,14 @@ export class WasmHarmonyClient {
      * semantics — the wire path differs but the JS-facing shape is
      * identical.
      */
-    sync(script_hashes: Uint8Array, last_height?: number | null, schema_version?: number | null): Promise<WasmSyncResult>;
+    sync(script_hashes: Uint8Array, last_height?: number | null): Promise<WasmSyncResult>;
     /**
      * Run an end-to-end sync, firing progress events to the given JS
      * callback for every step transition. See
      * [`WasmDpfClient::sync_with_progress`] for the full argument +
      * event-shape contract.
      */
-    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function, schema_version?: number | null): Promise<WasmSyncResult>;
+    syncWithProgress(script_hashes: Uint8Array, last_height: number | null | undefined, progress: Function): Promise<WasmSyncResult>;
     /**
      * Wrap both server connections (hint + query) with the encrypted
      * channel transport. See [`WasmDpfClient::upgrade_to_secure_channel`]
@@ -1187,16 +1192,16 @@ export class WasmOramClient {
      * (not found) or the same `QueryResult` JSON object returned by the
      * DPF/Harmony wrappers.
      */
-    queryBatch(script_hashes: Uint8Array, db_id: number, schema_version?: number | null): Promise<any>;
+    queryBatch(script_hashes: Uint8Array, db_id: number): Promise<any>;
     /**
      * Low-level ORAM batch query padded to `paddedSlots`.
      *
      * The JS input contains only real script hashes. The native ORAM client
-     * appends explicit empty slots before sending `REQ_ORAM_LOOKUP`, so the
+     * appends explicit empty slots before sending `REQ_ORAM_LOOKUP_V2`, so the
      * TEE spends the same INDEX schedule without treating padding as keys.
      * The returned JSON array contains only the real input results.
      */
-    queryBatchPadded(script_hashes: Uint8Array, db_id: number, padded_slots: number, schema_version?: number | null): Promise<any>;
+    queryBatchPadded(script_hashes: Uint8Array, db_id: number, padded_slots: number): Promise<any>;
     /**
      * Install a [`WasmAtomicMetrics`] recorder.
      */
@@ -1507,11 +1512,6 @@ export class WasmSyncResult {
     readonly resultCount: number;
     /**
      * Synced height — the tip height the final merged result reflects.
-     *
-     * For servers that don't publish a height (legacy Harmony without
-     * `REQ_GET_DB_CATALOG`), this is `0`. See `CLAUDE.md` →
-     * "HarmonyClient REQ_GET_DB_CATALOG with legacy fallback" for the
-     * upgrade path.
      */
     readonly syncedHeight: number;
     /**
@@ -1558,23 +1558,11 @@ export function bucketMerkleSha256(data: Uint8Array): Uint8Array;
  * # Arguments
  * * `catalog` - Database catalog from server
  * * `last_synced_height` - Last synced height (0 or undefined for fresh sync)
- * * `schema_version` - DB schema of the script keys: 2 (HASH160, the
- *   default) or 3 (SHA-256). A plan never crosses schemas.
  *
  * # Returns
  * A WasmSyncPlan with steps to execute.
  */
-export function computeSyncPlan(catalog: WasmDatabaseCatalog, last_synced_height?: number | null, schema_version?: number | null): WasmSyncPlan;
-
-/**
- * Compute fingerprint tag. Returns 8 bytes (LE).
- */
-export function computeTag(tag_seed_hi: number, tag_seed_lo: number, script_hash: Uint8Array): Uint8Array;
-
-/**
- * Cuckoo hash a script hash.
- */
-export function cuckooHash(script_hash: Uint8Array, key_hi: number, key_lo: number, num_bins: number): number;
+export function computeSyncPlan(catalog: WasmDatabaseCatalog, last_synced_height?: number | null): WasmSyncPlan;
 
 /**
  * Cuckoo hash an integer chunk ID.
@@ -1608,11 +1596,6 @@ export function deriveChunkGroups(chunk_id: number, k: number): Uint32Array;
  * Derive cuckoo hash key. Returns 8 bytes (LE).
  */
 export function deriveCuckooKey(master_seed_hi: number, master_seed_lo: number, group_id: number, hash_fn: number): Uint8Array;
-
-/**
- * Derive 3 group indices for a script hash.
- */
-export function deriveGroups(script_hash: Uint8Array, k: number): Uint32Array;
 
 /**
  * The 16 NIP-01 `REQ` messages of a full catalog refresh, byte-exact as the
@@ -1817,16 +1800,13 @@ export interface InitOutput {
     readonly bucketMerkleLeafHash: (a: number, b: number, c: number) => [number, number];
     readonly bucketMerkleParentN: (a: number, b: number) => [number, number];
     readonly bucketMerkleSha256: (a: number, b: number) => [number, number];
-    readonly computeSyncPlan: (a: number, b: number, c: number) => [number, number, number];
-    readonly computeTag: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly cuckooHash: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly computeSyncPlan: (a: number, b: number) => [number, number, number];
     readonly cuckooHashInt: (a: number, b: number, c: number, d: number) => number;
     readonly cuckooPlace: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly decodeDeltaData: (a: number, b: number) => [number, number, number];
     readonly decodeUtxoData: (a: number, b: number) => any;
     readonly deriveChunkGroups: (a: number, b: number) => [number, number];
     readonly deriveCuckooKey: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly deriveGroups: (a: number, b: number, c: number) => [number, number];
     readonly directoryCatalogRequestsV1: (a: number, b: number) => [number, number, number, number];
     readonly harmony_decode_counts: (a: number, b: number) => [number, number, number, number];
     readonly mergeDelta: (a: number, b: number, c: number) => [number, number, number];
@@ -1916,11 +1896,11 @@ export interface InitOutput {
     readonly wasmdpfclient_preflightDatabase: (a: number, b: number) => any;
     readonly wasmdpfclient_presentApiKey: (a: number, b: number, c: number, d: number) => any;
     readonly wasmdpfclient_presentCredits: (a: number, b: number, c: number, d: number, e: number) => any;
-    readonly wasmdpfclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
-    readonly wasmdpfclient_queryBatchVerified: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmdpfclient_queryBatch: (a: number, b: any, c: number) => any;
+    readonly wasmdpfclient_queryBatchVerified: (a: number, b: any, c: number) => any;
     readonly wasmdpfclient_setMetricsRecorder: (a: number, b: number) => void;
-    readonly wasmdpfclient_sync: (a: number, b: any, c: number, d: number) => any;
-    readonly wasmdpfclient_syncWithProgress: (a: number, b: any, c: number, d: any, e: number) => any;
+    readonly wasmdpfclient_sync: (a: number, b: any, c: number) => any;
+    readonly wasmdpfclient_syncWithProgress: (a: number, b: any, c: number, d: any) => any;
     readonly wasmdpfclient_upgradeToSecureChannel: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly wasmdpfclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => any;
     readonly wasmdpfclient_verifyDatabaseProof: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
@@ -1950,16 +1930,16 @@ export interface InitOutput {
     readonly wasmharmonyclient_preflightDatabase: (a: number, b: number) => any;
     readonly wasmharmonyclient_presentApiKey: (a: number, b: number, c: number, d: number) => any;
     readonly wasmharmonyclient_presentCredits: (a: number, b: number, c: number, d: number, e: number) => any;
-    readonly wasmharmonyclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
-    readonly wasmharmonyclient_queryBatchVerified: (a: number, b: any, c: number, d: number) => any;
+    readonly wasmharmonyclient_queryBatch: (a: number, b: any, c: number) => any;
+    readonly wasmharmonyclient_queryBatchVerified: (a: number, b: any, c: number) => any;
     readonly wasmharmonyclient_saveHints: (a: number) => [number, number, number];
     readonly wasmharmonyclient_setDbId: (a: number, b: number) => void;
     readonly wasmharmonyclient_setMasterKey: (a: number, b: number, c: number) => [number, number];
     readonly wasmharmonyclient_setMasterKey256: (a: number, b: number, c: number) => [number, number];
     readonly wasmharmonyclient_setMetricsRecorder: (a: number, b: number) => void;
     readonly wasmharmonyclient_setPrpBackend: (a: number, b: number) => [number, number];
-    readonly wasmharmonyclient_sync: (a: number, b: any, c: number, d: number) => any;
-    readonly wasmharmonyclient_syncWithProgress: (a: number, b: any, c: number, d: any, e: number) => any;
+    readonly wasmharmonyclient_sync: (a: number, b: any, c: number) => any;
+    readonly wasmharmonyclient_syncWithProgress: (a: number, b: any, c: number, d: any) => any;
     readonly wasmharmonyclient_upgradeToSecureChannel: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly wasmharmonyclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => any;
     readonly wasmharmonyclient_verifyDatabaseProof: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => any;
@@ -1976,8 +1956,8 @@ export interface InitOutput {
     readonly wasmoramclient_new: (a: number, b: number) => number;
     readonly wasmoramclient_presentApiKey: (a: number, b: number, c: number) => any;
     readonly wasmoramclient_presentCredits: (a: number, b: number, c: number, d: number) => any;
-    readonly wasmoramclient_queryBatch: (a: number, b: any, c: number, d: number) => any;
-    readonly wasmoramclient_queryBatchPadded: (a: number, b: any, c: number, d: number, e: number) => any;
+    readonly wasmoramclient_queryBatch: (a: number, b: any, c: number) => any;
+    readonly wasmoramclient_queryBatchPadded: (a: number, b: any, c: number, d: number) => any;
     readonly wasmoramclient_setMetricsRecorder: (a: number, b: number) => void;
     readonly wasmoramclient_upgradeToSecureChannel: (a: number, b: number, c: number) => any;
     readonly wasmoramclient_upgradeToSecureChannelV2: (a: number, b: number, c: number, d: number, e: number) => any;

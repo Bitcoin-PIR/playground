@@ -58,7 +58,7 @@ lib/
   wasm-loader.ts          one-shot dynamic-import of pir-sdk-wasm
   endpoints.ts            PIR1_URL = wss://weikeng1, PIR2_URL = wss://bitcoin-pir-
                           weikeng-laptop.chenweikeng.com (pir2 MacBook node)
-  address.ts              parseAddress() → {spk, sh160, scriptType}
+  address.ts              parseAddress() → {scriptPubKeyHex, scriptKeyHex (SHA-256), scriptType}
   snippet.ts              per-backend TS snippet generator (seeds the editable
                           runner — must stay RUNNABLE, not just illustrative)
   playground-clients.ts   runDpfQuery, runHarmonyQuery, runOnionPirQuery,
@@ -125,7 +125,7 @@ Source of truth: CLAUDE.md in the main `Bitcoin-PIR/Bitcoin-PIR` repo. Mirror he
 | --- | --- | --- | --- | --- |
 | 1 | Query padding (K=75, K_CHUNK=80) | **wire** (groupCount on 0x11/0x21) | **wire** (num_groups on 0x43) | SDK (FHE-internal) |
 | 2 | CHUNK Round-Presence | **wire** (0x21 follows 0x11) | SDK (0x43 indistinguishable across axes) | **wire** (0x52 follows 0x51) |
-| 3 | Merkle INDEX Item-Count = 2 | **wire** (0x33) | SDK (Merkle rides 0x43) | **wire** (0x53/0x55) |
+| 3 | Merkle INDEX Item-Count = 2 | **wire** (0x33) | SDK (Merkle rides 0x43) | SDK (both bins ride 0x51 with in-bin Merkle paths; no sibling round) |
 | 4 | HarmonyPIR Per-Group Request-Count = T−1 | n/a | **wire** (via wasm-bindgen `harmony_decode_counts`) | n/a |
 | 5 | INDEX Merkle Group-Symmetry (PBC plan) | **wire** | SDK | n/a (single-query trace lacks data) |
 

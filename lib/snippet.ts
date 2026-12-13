@@ -58,7 +58,7 @@ const DPF_SNIPPET = `// DPF-PIR — two servers, low-latency, batch scans. Free 
 
 import init, { WasmDpfClient } from 'pir-sdk-wasm';
 import {
-  addressToScriptPubKey, scriptKeysForSchema,
+  addressToScriptPubKey, scriptKeys,
   gateOperatorIdentity, PIR1_PROVIDER, PIR2_PROVIDER,
 } from 'bitcoin-pir-web';
 import { pinAcceptsBinary } from 'bitcoin-pir-web/attest-pin';
@@ -91,19 +91,18 @@ try {
   console.log('credits pir1:', await client.enableCredits(0, creditProvider));
   console.log('credits pir2:', await client.enableCredits(1, creditProvider));
 
-  // Database 0 is the full UTXO snapshot. Its schema says how it is keyed:
-  // 3 = SHA-256(scriptPubKey), 32 bytes (DB V3); 2 = HASH160, 20 bytes.
+  // Database 0 is the full UTXO snapshot.
   const catalog = await client.fetchCatalog();
-  const schema = catalog.toJson().databases[0].schemaVersion;
   catalog.free?.();
 
-  // Address -> script key. Pack N keys back to back to batch.
+  // Address -> script key: SHA-256(scriptPubKey), 32 bytes. Pack N keys
+  // back to back (32*N bytes) to batch.
   const spkHex = addressToScriptPubKey('__ADDRESS__')!;
-  const [key] = scriptKeysForSchema([spkHex], schema);
+  const [key] = scriptKeys([spkHex]);
 
   // Query + per-bucket Merkle verification: each result carries its own
   // verdict (not-found results included, as absence proofs).
-  const [result] = await client.queryBatchVerified(key, 0, schema);
+  const [result] = await client.queryBatchVerified(key, 0);
   console.log('Merkle verified:', result.merkleVerified);
   console.log('balance (sats):', result.totalBalance);
   for (let i = 0; i < result.entryCount; i++) {
@@ -117,14 +116,14 @@ try {
 `;
 
 const HARMONY_SNIPPET = `// HarmonyPIR — two servers + offline hint phase, optimised for bigger
-// batches. The first query fetches a ~140 MB hint set from the hint
-// server (pir1). Free while the servers have room: both serve HarmonyPIR
+// batches. The first query fetches a hint set from the hint server
+// (pir1). Free while the servers have room: both serve HarmonyPIR
 // on a best-effort free lane, and pir1 also caps free hint work per hour
 // (with the empty wallet below, a busy server answers "free capacity busy").
 
 import init, { WasmHarmonyClient } from 'pir-sdk-wasm';
 import {
-  addressToScriptPubKey, scriptKeysForSchema,
+  addressToScriptPubKey, scriptKeys,
   gateOperatorIdentity, PIR1_PROVIDER, PIR2_PROVIDER,
 } from 'bitcoin-pir-web';
 import { pinAcceptsBinary } from 'bitcoin-pir-web/attest-pin';
@@ -152,19 +151,18 @@ try {
   console.log('credits hint:', await client.enableCredits(0, creditProvider));
   console.log('credits query:', await client.enableCredits(1, creditProvider));
 
-  // Database 0 is the full UTXO snapshot. Its schema says how it is keyed:
-  // 3 = SHA-256(scriptPubKey), 32 bytes (DB V3); 2 = HASH160, 20 bytes.
+  // Database 0 is the full UTXO snapshot.
   const catalog = await client.fetchCatalog();
-  const schema = catalog.toJson().databases[0].schemaVersion;
   catalog.free?.();
 
+  // Address -> script key: SHA-256(scriptPubKey), 32 bytes.
   const spkHex = addressToScriptPubKey('__ADDRESS__')!;
-  const [key] = scriptKeysForSchema([spkHex], schema);
+  const [key] = scriptKeys([spkHex]);
 
   // Fetches the hint set on first use, then queries and verifies the
   // per-bucket Merkle proofs; each result carries its own verdict. Persist
   // \`saveHints()\` to IndexedDB to keep the hint set across page reloads.
-  const [result] = await client.queryBatchVerified(key, 0, schema);
+  const [result] = await client.queryBatchVerified(key, 0);
   console.log('Merkle verified:', result.merkleVerified);
   console.log('balance (sats):', result.totalBalance);
   for (let i = 0; i < result.entryCount; i++) {
@@ -184,10 +182,8 @@ const ONION_SNIPPET = `// OnionPIR — single-server FHE backend. SEAL doesn’t
 // at the first metered frame.
 
 import { OnionPirWebClient } from 'bitcoin-pir-web/onionpir_client';
-import {
-  addressToScriptPubKey, scriptKeysForSchema, catalogSchemaVersion,
-  PIR1_PROVIDER,
-} from 'bitcoin-pir-web';
+import { addressToScriptPubKey, scriptKeys, PIR1_PROVIDER }
+  from 'bitcoin-pir-web';
 
 ${EMPTY_WALLET}
 
@@ -204,14 +200,12 @@ const client = new OnionPirWebClient({
 try {
   await client.connect();
 
-  // Database 0 is the full UTXO snapshot. Its schema says how it is keyed:
-  // 3 = SHA-256(scriptPubKey), 32 bytes (DB V3); 2 = HASH160, 20 bytes.
-  const schema = catalogSchemaVersion(client.getCatalog()!.databases[0]);
+  // Address -> script key: SHA-256(scriptPubKey), 32 bytes.
   const spkHex = addressToScriptPubKey('__ADDRESS__')!;
-  const [key] = scriptKeysForSchema([spkHex], schema);
+  const [key] = scriptKeys([spkHex]);
 
-  // queryBatch verifies the per-bin Merkle proofs before it returns; each
-  // result carries its own verdict. A not-found lookup still returns a
+  // queryBatch verifies the Merkle path each fetched bin carries before it
+  // returns; each result carries its own verdict. A not-found lookup still returns a
   // result (its absence proof).
   const [result] = await client.queryBatch([key]);
   console.log('Merkle verified:', result?.merkleVerified === true);
@@ -240,7 +234,7 @@ import {
   OramPirClientAdapter,
   ORAM_PROVIDER, ORAM_PAUSED_MESSAGE,
   PRODUCTION_ORAM_BATCH_PLANNER,
-  addressToScriptPubKey, scriptKeysForSchema, catalogSchemaVersion,
+  addressToScriptPubKey, scriptKeys,
 } from 'bitcoin-pir-web';
 import { PRODUCTION_ORAM_DB_PROOF_V2_PINS }
   from 'bitcoin-pir-web/attest-pin';
@@ -269,11 +263,9 @@ try {
   console.log('operator identity:', client.operatorIdentity.state);
   console.log('database proof:', client.getDatabaseProofStatus(0)?.state);
 
-  // Database 0 is the full UTXO snapshot. Its schema says how it is keyed:
-  // 3 = SHA-256(scriptPubKey), 32 bytes (DB V3); 2 = HASH160, 20 bytes.
-  const schema = catalogSchemaVersion(client.getCatalog()!.databases[0]);
+  // Address -> script key: SHA-256(scriptPubKey), 32 bytes.
   const spkHex = addressToScriptPubKey('__ADDRESS__')!;
-  const [key] = scriptKeysForSchema([spkHex], schema);
+  const [key] = scriptKeys([spkHex]);
 
   const [result] = await client.queryBatch([key], undefined, 0);
   if (!result) {

@@ -402,6 +402,29 @@ export function checkInvariants(
       });
     }
 
+    // OnionPIR: a bin ends in its own Merkle path, so the INDEX round is
+    // also the proof of both probed bins and there is no sibling round.
+    // The client queries INDEX_CUCKOO_NUM_HASHES bins for every group in
+    // each ONION_INDEX_QUERY frame; the only Merkle request is the
+    // tree-top fetch, which does not depend on the query.
+    if (onionIndexQueryTx.length > 0) {
+      const treeTopTx = [...txOf(frames, 0x54), ...txOf(frames, 0x56)];
+      state = 'pass';
+      summary = `Both cuckoo bins of every group ride each ONION_INDEX_QUERY and carry their Merkle paths — no sibling round; property holds via the OnionPIR client's INDEX round`;
+      detail.push({
+        label: 'ONION_INDEX_QUERY (0x51) frames',
+        value: `${onionIndexQueryTx.length}`,
+      });
+      detail.push({
+        label: 'Merkle tree-top fetches (0x54)',
+        value: `${treeTopTx.length}`,
+      });
+      detail.push({
+        label: 'Verified at',
+        value: 'SDK code (OnionPirWebClient.queryBatch — INDEX_CUCKOO_NUM_HASHES = 2 queries per group, in-bin Merkle paths)',
+      });
+    }
+
     // Wire layout reminder (see pir-sdk-client::merkle_verify::
     // encode_sibling_batch and CLAUDE.md "Merkle INDEX Item-Count
     // Symmetry"):

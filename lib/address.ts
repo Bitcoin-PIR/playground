@@ -1,7 +1,7 @@
 /**
- * Address -> scripthash derivation for the playground.
+ * Address -> script key derivation for the playground.
  *
- * The PIR system keys queries on HASH160(scriptPubKey) (20 bytes) — the same
+ * The PIR system keys queries on SHA-256(scriptPubKey) (32 bytes) — the
  * shape `WasmDpfClient.queryBatchVerified` / `WasmHarmonyClient.queryBatchVerified` /
  * `OnionPirWebClient.queryBatch` consume. We accept any mainnet address
  * (bech32 / bech32m / base58check), reuse the vendor address parser, and
@@ -20,9 +20,7 @@ export interface ParsedAddress {
   address: string;
   /** scriptPubKey hex (with opcodes, e.g. "0014<20B hash>"). */
   scriptPubKeyHex: string;
-  /** Hex of the PIR query key of a DB V3 database: the 32-byte SHA-256 of
-   * the scriptPubKey. The backends derive the key themselves, from the
-   * schema of the database they query; this one is for display. */
+  /** Hex of the PIR query key: the 32-byte SHA-256 of the scriptPubKey. */
   scriptKeyHex: string;
   /** P2PKH / P2WPKH / P2SH / P2WSH / P2TR. */
   scriptType: ScriptType;

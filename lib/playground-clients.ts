@@ -49,12 +49,7 @@ import {
 } from '@vendor/web/production-providers';
 import type { CreditEnablement, CreditProvider } from '@vendor/web/credits';
 import type { QueryResult, UtxoEntry } from '@vendor/web/types';
-import { scriptKeysForSchema } from '@vendor/web/hash';
-import {
-  catalogSchemaVersion,
-  databaseCatalogFromWasmJson,
-  type DatabaseCatalog,
-} from '@vendor/web/server-info';
+import { scriptKeys } from '@vendor/web/hash';
 import type { Backend } from '@/components/BackendSelector';
 
 // ── Public result shapes ──────────────────────────────────────────────────
@@ -142,7 +137,7 @@ export interface PlaygroundQueryResult {
   backend: Backend;
   /** scriptPubKey hex used for the lookup. */
   scriptPubKeyHex: string;
-  /** HASH160(scriptPubKey) hex — the PIR query key. */
+  /** SHA-256(scriptPubKey) hex (32 bytes) — the PIR query key. */
   scriptHashHex: string;
   /** Total milliseconds: end of query - start of connect. */
   totalElapsedMs: number;
@@ -470,29 +465,20 @@ function paymentRequiredResult(
   };
 }
 
-// ── The script key of database 0 ──────────────────────────────────────────
+// ── The script key ────────────────────────────────────────────────────────
 
-/**
- * The key `scriptPubKeyHex` is looked up under in database 0. The catalog
- * says which schema the database has: a DB V3 database is keyed by the
- * 32-byte SHA-256 of the scriptPubKey, a DB V2 one by its 20-byte HASH160.
- */
-function scriptKeyForDb0(
-  catalog: DatabaseCatalog | null,
-  scriptPubKeyHex: string,
-): { key: Uint8Array; schema: 2 | 3 } {
-  const db = catalog?.databases.find((entry) => entry.dbId === 0);
-  if (!db) throw new Error('The server lists no database 0');
-  const schema = catalogSchemaVersion(db);
-  return { key: scriptKeysForSchema([scriptPubKeyHex], schema)[0], schema };
+/** The key `scriptPubKeyHex` is looked up under: the 32-byte SHA-256 of the
+ * scriptPubKey. */
+function scriptKey(scriptPubKeyHex: string): Uint8Array {
+  return scriptKeys([scriptPubKeyHex])[0];
 }
 
 // ── DPF + HarmonyPIR (wasm clients) ───────────────────────────────────────
 
 interface WasmTwoServerClient extends ClientWithAttest {
   connect(): Promise<void>;
-  fetchCatalog(): Promise<{ toJson(): unknown; free?: () => void }>;
-  queryBatchVerified(scriptKeys: Uint8Array, dbId: number, schemaVersion?: number): Promise<unknown>;
+  fetchCatalog(): Promise<{ free?: () => void }>;
+  queryBatchVerified(scriptKeys: Uint8Array, dbId: number): Promise<unknown>;
   disconnect(): Promise<void>;
   free?: () => void;
 }
@@ -524,22 +510,17 @@ async function runTwoServerQuery(
     const facts: SessionFacts = { attestation, operatorIdentity, credits, notes };
 
     // The catalog warms the native-side state the query resolves `db_id`
-    // against, and names the schema of database 0.
-    const catalogHandle = await client.fetchCatalog();
-    let catalog: DatabaseCatalog;
-    try {
-      catalog = databaseCatalogFromWasmJson(catalogHandle.toJson());
-    } finally {
-      catalogHandle.free?.();
-    }
-    const { key, schema } = scriptKeyForDb0(catalog, scriptPubKeyHex);
+    // against.
+    const catalog = await client.fetchCatalog();
+    catalog.free?.();
+    const key = scriptKey(scriptPubKeyHex);
 
     const qStart = performance.now();
     let wqrs: any[];
     try {
       // Query + per-bucket Merkle verification: each result carries its own
       // verdict (not-found results included, as absence proofs).
-      wqrs = (await client.queryBatchVerified(key, 0, schema)) as any[];
+      wqrs = (await client.queryBatchVerified(key, 0)) as any[];
     } catch (e) {
       const msg = errorMessage(e);
       if (CREDITS_REFUSAL.test(msg)) {
@@ -622,7 +603,7 @@ export async function runHarmonyQuery(
     [PIR1_LEG('hint (pir1)', HINT_URL), PIR2_LEG('query (pir2)', QUERY_URL)],
     scriptPubKeyHex,
     options,
-    ['HarmonyPIR fetches a one-time hint set (~140 MB) from the hint server before queries.'],
+    ['HarmonyPIR fetches a one-time hint set from the hint server before queries.'],
   );
 }
 
@@ -737,7 +718,7 @@ export async function runOnionPirQuery(
   });
   try {
     await client.connect();
-    const { key } = scriptKeyForDb0(client.getCatalog(), scriptPubKeyHex);
+    const key = scriptKey(scriptPubKeyHex);
 
     const qStart = performance.now();
     let results: (QueryResult | null)[];
@@ -830,7 +811,7 @@ export async function runOramQuery(
   try {
     await client.connect();
     const dbProof = client.getDatabaseProofStatus(0);
-    const { key } = scriptKeyForDb0(client.getCatalog(), scriptPubKeyHex);
+    const key = scriptKey(scriptPubKeyHex);
 
     const qStart = performance.now();
     let results: (QueryResult | null)[];

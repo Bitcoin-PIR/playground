@@ -24,10 +24,10 @@ For the framing envelope shared across all backends see
                               (client stores hint, exits offline phase)
              │                                   │
              │                                   │
-             │                                   │  (2) REQ_HARMONY_QUERY
-             │                                  ◄─────────  per query
+             │                                   │  (2) REQ_HARMONY_BATCH_QUERY
+             │                                  ◄─────────  per round
              │                                   │
-             │                                   │  RESP_HARMONY_QUERY
+             │                                   │  RESP_HARMONY_BATCH_QUERY
              │                                   ────────►
              │                                              (... repeat up to T - 1 times,
              │                                                  then re-run step 1)
@@ -35,8 +35,8 @@ For the framing envelope shared across all backends see
 
 The hint blob is a per-database secret-shared sketch. As long as the
 two servers don't collude, the **query server** processing
-`REQ_HARMONY_QUERY` cannot tell which row the client wants — the hint
-holds the secret.
+`REQ_HARMONY_BATCH_QUERY` cannot tell which row the client wants — the
+hint holds the secret.
 
 ## Per-database parameters
 
@@ -45,7 +45,7 @@ parameterised by:
 
 - `N` — total rows in the (padded) database.
 - `W` — entry width in bytes. For INDEX, `W = INDEX_SLOTS_PER_BIN *
-  INDEX_SLOT_SIZE = 68`. For CHUNK, `W = CHUNK_SLOTS_PER_BIN *
+  INDEX_SLOT_SIZE = 4 * 13 = 52`. For CHUNK, `W = CHUNK_SLOTS_PER_BIN *
   CHUNK_SLOT_SIZE = 132`.
 - `T` — segment count. Computed by `compute_balanced_t(N) ≈ √(2N)`.
 - `M = T - 1` — number of hint parities; also the per-query budget
@@ -92,18 +92,23 @@ than silently loading stale hints.
 
 ### PBC placement
 
-Same as DPF: the script hash derives 3 candidate PBC groups; the
-planner picks one. The cuckoo position within the chosen group is
+Same as DPF: the script hash (the 32-byte `SHA-256(scriptPubKey)`)
+derives 3 candidate PBC groups; the planner picks one. The cuckoo position within the chosen group is
 derived via the local PRP, **not** sent on the wire.
 
 ### Frame
 
 ```text
-REQ_HARMONY_QUERY (0x42)
+REQ_HARMONY_BATCH_QUERY (0x43)
+  + 1B level
+  + 2B u16 round_id
+  + 2B u16 num_groups
+  + 1B sub_queries_per_group = 1
   + per-group request:
-    + 2B u16 group_id
-    + 4B u32 query_index
+    + 1B group_id
+    + 4B u32 count = T - 1
     + (T - 1) × 4B u32 sorted distinct indices in [0, real_n)
+  + (optional trailing db_id byte, only when non-zero)
 ```
 
 **Each per-group request emits exactly `T - 1` sorted distinct u32
@@ -118,12 +123,12 @@ The server can only see `T - 1` sorted indices into `[0, real_n)`. It
 cannot tell which of them is the real query and which are padding —
 all look like uniform random distinct sorts.
 
-### Batched per-query
+### One frame per round
 
-For a multi-script-hash sync, the client batches the per-group
-requests into one `REQ_HARMONY_BATCH_QUERY` (variant `0x43`) frame.
-The payload is the concatenation of per-group requests in PBC-plan
-order.
+Every round — INDEX, CHUNK, or a Merkle sibling level — is one
+`REQ_HARMONY_BATCH_QUERY` frame with a request for each of the
+round's groups (`num_groups = K` or `K_CHUNK`). The `level` byte
+selects the table the round reads.
 
 ### Recovery
 
@@ -178,7 +183,7 @@ that invariant and starts leaking how many hints have been consumed.
 ## Implementation reference
 
 - TS adapter: [`web/src/harmonypir-adapter.ts`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/web/src/harmonypir-adapter.ts)
-- Rust client: [`pir-sdk-client/src/harmony.rs`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/blob/main/pir-sdk-client/src/harmony.rs)
+- Rust client: [`crates/sdk/client/src/harmony/`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/tree/main/crates/sdk/client/src/harmony)
 - Core HarmonyPIR: [`harmonypir`](https://github.com/Bitcoin-PIR/harmonypir)
 - WASM bindings: [`harmonypir-wasm`](https://github.com/Bitcoin-PIR/Bitcoin-PIR/tree/main/harmonypir-wasm)
 

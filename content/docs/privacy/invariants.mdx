@@ -48,7 +48,7 @@ axis the wire would otherwise expose.
   index={1}
   title="Query padding (K=75 INDEX, K_CHUNK=80 CHUNK)"
   userFacing="The server cannot tell how many real addresses are in your batch — every query, including a single-address sync, looks like a full K-padded batch on the wire."
-  technical="Every INDEX_BATCH frame carries exactly K = 75 per-group queries and every CHUNK_BATCH frame carries exactly K_CHUNK = 80 per-group queries. Real queries are placed via PBC, and the remaining slots are filled with random DPF keys (DPF/Harmony) or random ciphertexts (OnionPIR — padding lives inside the FHE payload). HarmonyPIR's per-batch frame carries the same group counts under the 0x43 wire layout (num_groups = K / K_CHUNK).">
+  technical="Every INDEX_BATCH frame carries exactly K = 75 per-group queries and every CHUNK_BATCH frame carries exactly K_CHUNK = 80 per-group queries. Real queries are placed via PBC, and the remaining slots are filled with random DPF keys (DPF), random indices (HarmonyPIR) or FHE queries for random bins (OnionPIR). HarmonyPIR's per-batch frame carries the same group counts under the 0x43 wire layout (num_groups = K / K_CHUNK).">
 
 **Why this matters.** A naive client would send one DPF key per real
 address. The server could count the keys and learn the batch size
@@ -62,9 +62,10 @@ The K=75 / K_CHUNK=80 values are derived from the PBC analysis (see
 `pir-core/src/pbc.rs`): they're chosen so that a random batch of up
 to ~25 real addresses fits without overflow with high probability.
 
-For OnionPIR, the K-padding is embedded inside the FHE ciphertext —
-the wire frame is one ciphertext per probed bin, but the BFV payload
-itself has K = 75 worth of structure. See
+For OnionPIR, every INDEX round carries two FHE queries for each of
+the K = 75 groups and every CHUNK round one FHE query for each of the
+K_CHUNK = 80 groups; a group without a real query asks for a random
+bin, and the ciphertexts are indistinguishable. See
 [OnionPIR protocol](/docs/protocol/onionpir).
 
 </Invariant>
@@ -82,8 +83,8 @@ The SDK forces a fully synthetic K_CHUNK-padded round in the
 not-found path so the wire shape is identical.
 
 In the SDK this is enforced by `query_chunk_level` (DPF, Harmony) and
-the empty-round fallback in OnionPIR (`onion.rs::query_chunk_level`
-and `web/src/onionpir_client.ts::queryBatch`).
+the empty-round fallback in OnionPIR (`query_chunk_level` in the Rust
+`OnionClient` and `web/src/onionpir_client.ts::queryBatch`).
 
 </Invariant>
 
@@ -91,7 +92,7 @@ and `web/src/onionpir_client.ts::queryBatch`).
   index={3}
   title="INDEX Merkle item-count symmetry"
   userFacing="The server cannot tell whether your address is in its database, nor — for found addresses — which of two possible cuckoo positions it matched at."
-  technical="Every INDEX query emits exactly INDEX_CUCKOO_NUM_HASHES = 2 Merkle items, regardless of outcome (found at h=0, found at h=1, not-found, or whale). The per-Merkle-level sibling pass count is identical across all queries.">
+  technical="Every INDEX query emits exactly INDEX_CUCKOO_NUM_HASHES = 2 Merkle items, regardless of outcome (found at h=0, found at h=1, not-found, or whale). For DPF and HarmonyPIR the per-Merkle-level sibling pass count is identical across all queries. For OnionPIR each of the two fetched INDEX bins carries its own Merkle path, so verification sends no per-query request at all.">
 
 **Why this matters.** Cuckoo hashing places each scripthash into one
 of two bins. Pre-fix, an honest client would short-circuit on a found
@@ -101,8 +102,16 @@ distinguish them — and worse, distinguish *which* of the two
 positions a found query matched at. The fix is to always probe both
 positions and always emit two items.
 
-In the SDK this lives in `items_from_trace` inside each backend's
-client (`pir-sdk-client/src/{dpf,harmony,onion}.rs`).
+DPF and HarmonyPIR verify each item with sibling rounds, one pass per
+Merkle level, so the two-item count is what keeps those rounds
+uniform. An OnionPIR bin ends in the sibling hashes of its own Merkle
+path: the INDEX round that fetches both bins is also their proof, and
+the only Merkle request is the tree-top fetch, which is the same
+whatever the query found.
+
+In the SDK this lives in `items_from_trace` (the DPF and HarmonyPIR
+clients) and in the INDEX round of the OnionPIR clients, which always
+queries and verifies both bins.
 
 </Invariant>
 
@@ -130,7 +139,7 @@ In the SDK this lives in `HarmonyGroup::build_request` and
   index={5}
   title="INDEX Merkle group-symmetry (PBC plan)"
   userFacing="The server cannot infer which addresses you queried by looking at how their Merkle proofs spread across server groups."
-  technical="INDEX Merkle items in a multi-query batch distribute across PBC groups via pbc_plan_rounds(derive_groups_3, K, 3, 500), not via derive_groups_3(scripthash, K)[0] directly. The wire-observable max_items_per_group_per_level is exactly 2, independent of the batch's collision pattern.">
+  technical="INDEX Merkle items in a multi-query batch distribute across PBC groups via pbc_plan_rounds(derive_groups_3_v3, K, 3, 500), not via derive_groups_3_v3(scripthash, K)[0] directly. The wire-observable max_items_per_group_per_level is exactly 2, independent of the batch's collision pattern.">
 
 **Why this matters.** Pre-fix, the SDK assigned each scripthash's
 INDEX Merkle items to its first candidate group
@@ -142,8 +151,9 @@ collision pattern is a function of the scripthashes the user
 queried. The fix is to distribute via the PBC planner so the
 per-group count is content-independent.
 
-In the SDK this lives in `query_index_phase_batched` (DPF and Harmony)
-and the gid-level PBC plan inside the OnionPIR client.
+In the SDK this lives in `query_index_phase_batched` (DPF and Harmony).
+OnionPIR has no separate Merkle items to place: its Merkle leaves are
+the bins of the INDEX round, which the same PBC planner places.
 
 This invariant only applies to multi-query batches: a single-query
 trace has no collision pattern to leak. The
@@ -162,9 +172,12 @@ both documented as explicit trade-offs:
 
 ### Approximate per-query UTXO count
 
-A found query emits its **real** count of CHUNK Merkle items —
-roughly one per UTXO. A 1-UTXO address and a 100-UTXO address emit
-different counts. This is mild in practice — about 99% of mainnet
+With DPF and HarmonyPIR, a found query emits its **real** count of
+CHUNK Merkle items — roughly one per UTXO. A 1-UTXO address and a
+100-UTXO address emit different counts. OnionPIR sends no Merkle items
+(the proofs travel inside the fetched bins); what stays visible there
+is the number of K_CHUNK-padded CHUNK rounds, which grows with the
+number of chunks a batch fetches. This is mild in practice — about 99% of mainnet
 addresses have exactly one chunk — and was a deliberate trade-off:
 the M=16 pad that hid this count forced every query (including the
 not-found path) to fetch sixteen chunks of data, inflating chunk-layer

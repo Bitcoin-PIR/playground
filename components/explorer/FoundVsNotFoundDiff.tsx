@@ -23,9 +23,9 @@ const KNOWN_FOUND_ADDR = '1D4HSHPJxoPLqiBNFNarz34dcWPLvpiaeb';
 
 /**
  * A "definitely not-found" baseline. `0014` is the OP_0 + 20-byte
- * push for a P2WPKH, and `1111…1111` is a 20-byte HASH160 that no
- * known wallet derives. Passed as a raw scriptPubKey hex so the runner
- * computes HASH160 once and probes that scripthash directly.
+ * push for a P2WPKH, and `1111…1111` is a witness program that no
+ * known wallet derives. Passed as a raw scriptPubKey hex; the runner
+ * queries its script key, the SHA-256 of the scriptPubKey.
  */
 const ZERO_SPK_HEX = '00141111111111111111111111111111111111111111';
 
